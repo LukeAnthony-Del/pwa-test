@@ -44,25 +44,6 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 #feed { overflow: hidden; }
 
-.splash {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 22px;
-  background: #000;
-  transition: opacity .35s ease;
-}
-
-.splash.hide { opacity: 0; pointer-events: none; }
-
-.splash-logo { width: 168px; height: 168px; }
-
-.splash-word { width: min(300px, 82%); height: auto; }
-
 .topbar {
   position: absolute;
   z-index: 5;

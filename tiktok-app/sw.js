@@ -1,4 +1,4 @@
-const CACHE = "tiktok-app-v11";
+const CACHE = "tiktok-app-v12";
 const ASSETS = [
   "./",
   "index.html",
@@ -9,7 +9,6 @@ const ASSETS = [
   "icon-192.png",
   "icon-512.png",
   "apple-touch-icon.png",
-  "wordmark.png",
 ];
 
 self.addEventListener("install", (event) => {

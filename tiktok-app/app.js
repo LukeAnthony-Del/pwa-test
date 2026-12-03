@@ -1,6 +1,9 @@
 const SHORTS_API = "https://yt.chocolatemoo53.com";
 const CRED_KEY = "tt-fingerprint";
-const TOPICS = ["cooking", "travel", "funny", "animals", "sports", "music", "food", "nature", "dance", "tech", "basketball", "ocean"];
+const FEED_TAGS = ["viral", "funnyvideo", "food", "magic", "shortsvideo", "shorts", "comedy", "memes", "soccer", "basketball", "gaming", "animals", "dance", "travel", "cars", "fitness", "diy", "nature", "science", "art", "music", "pets", "satisfying", "trending"];
+const PLAIN_TAGS = new Set(["shorts", "short", "viral", "fyp", "foryou", "foryoupage", "trending", "youtubeshorts", "ytshorts", "shortsfeed", "shortsvideo", "shortvideo", "youtube", "tiktok", "reels", "explore", "subscribe", "like", "video", "videos"]);
+const BANK_LOW = 14;
+const FEED_AHEAD = 8;
 
 function hashStats(id) {
   let h = 2166136261;
@@ -87,9 +90,22 @@ let pool = [];
 let poolCursor = 0;
 let poolReady = false;
 let pumping = false;
-let liveFailed = false;
-let topicIndex = 0;
+const bank = [];
+const tagJobs = [];
 const channelJobs = [];
+const recentHandles = [];
+let feedReady = false;
+let refilling = false;
+let refillTurn = 0;
+let refillAfter = 0;
+let refillTimer = 0;
+let refillMisses = 0;
+let banked = 0;
+let leaveStarter = false;
+let apiHoldUntil = 0;
+let avatarTimer = 0;
+let lastAvatarAt = 0;
+let thinTimer = 0;
 
 function load(key, fallback) {
   try {
@@ -179,15 +195,20 @@ function watchId(id) {
 }
 
 const TASTE_STOP = new Set(["this", "that", "with", "from", "your", "have", "just", "like", "video", "shorts", "short", "youtube", "about", "what", "when", "they", "them", "then", "than", "into", "over", "after", "before", "been", "were", "will", "would", "could", "should", "there", "their", "here"]);
-const tasteQueries = [];
-let tasteReady = false;
 
 function taste() {
-  const data = load("tt-taste", { handles: {}, words: {} });
-  if (!data || typeof data !== "object") return { handles: {}, words: {} };
+  const data = load("tt-taste", { handles: {}, words: {}, tags: {} });
+  if (!data || typeof data !== "object") return { handles: {}, words: {}, tags: {} };
   if (!data.handles || typeof data.handles !== "object") data.handles = {};
   if (!data.words || typeof data.words !== "object") data.words = {};
+  if (!data.tags || typeof data.tags !== "object") data.tags = {};
   return data;
+}
+
+function captionTags(text) {
+  const found = decodeText(text || "").toLowerCase().match(/#[a-z0-9_]+/g) || [];
+  const tags = found.map((tag) => tag.slice(1).replace(/_/g, ""));
+  return [...new Set(tags)].filter((tag) => tag.length > 2 && tag.length < 25 && !PLAIN_TAGS.has(tag));
 }
 
 function learnTaste(video, weight) {
@@ -212,6 +233,12 @@ function learnTaste(video, weight) {
   }
   const kept = Object.entries(data.words).sort((a, b) => b[1] - a[1]).slice(0, 40);
   data.words = Object.fromEntries(kept);
+  for (const tag of captionTags(video.caption).slice(0, 6)) {
+    const next = Math.max(0, (data.tags[tag] || 0) + weight);
+    if (next <= 0) delete data.tags[tag];
+    else data.tags[tag] = next;
+  }
+  data.tags = Object.fromEntries(Object.entries(data.tags).sort((a, b) => b[1] - a[1]).slice(0, 40));
   save("tt-taste", data);
 }
 
@@ -234,7 +261,7 @@ function currentList() {
     return [STARTER, ...manual].filter((video) => followed[video.handle]);
   }
   if (!unlocked) return [STARTER, ...manual];
-  return [...manual, ...live].filter((video) => video.id !== STARTER.id);
+  return [...manual, ...live.filter((video) => !watchedIds.has(video.id))].filter((video) => video.id !== STARTER.id);
 }
 
 function videoById(id) {
@@ -396,7 +423,7 @@ function commandFrame(frame, func, args) {
 
 function preloadFrame(index) {
   const slide = slideAt(index);
-  if (!slide || slide.querySelector("iframe")) return;
+  if (!slide || slide.dataset.thin || slide.querySelector("iframe")) return;
   const iframe = document.createElement("iframe");
   iframe.className = "holder";
   iframe.title = "Short";
@@ -415,8 +442,7 @@ function preloadFrame(index) {
 function warmIndexes(index) {
   const count = slideCount();
   const list = [];
-  const offsets = unlocked ? [0, 1, 2, 3, -1] : [0, 1, 2, -1];
-  for (const offset of offsets) {
+  for (const offset of [0, 1, 2, -1]) {
     const next = index + offset;
     if (next >= 0 && next < count && !list.includes(next)) list.push(next);
   }
@@ -451,10 +477,58 @@ function syncAll() {
 }
 
 function pumpIfNeeded(index) {
-  if (!unlocked || index < slideCount() - 4) return;
-  if (feedMode === "foryou") pumpLive();
-  else if (feedMode === "following") pumpFollowing();
+  if (!unlocked) return;
+  if (feedMode === "foryou") {
+    pumpLive();
+    return;
+  }
+  if (index < slideCount() - 4) return;
+  if (feedMode === "following") pumpFollowing();
   else if (feedMode === "search") pumpSearch();
+}
+
+function thinSlides() {
+  const slides = scroller.querySelectorAll(".slide");
+  if (!unlocked || slides.length < 40) return;
+  let restored = false;
+  slides.forEach((slide, at) => {
+    const far = Math.abs(at - activeIndex) > 12;
+    if (far && !slide.dataset.thin) {
+      slide.dataset.thin = "1";
+      slide.classList.remove("is-playing", "is-paused", "is-error");
+      slide.innerHTML = "";
+    } else if (!far && slide.dataset.thin) {
+      const video = videoById(slide.dataset.id);
+      if (!video) return;
+      const box = document.createElement("div");
+      box.innerHTML = slideHtml(video);
+      slide.innerHTML = box.firstElementChild.innerHTML;
+      delete slide.dataset.thin;
+      restored = true;
+    }
+  });
+  if (restored) {
+    bindPosters();
+    syncAll();
+  }
+}
+
+function loadAvatar(slide) {
+  clearTimeout(avatarTimer);
+  const handle = slide?.querySelector("[data-action='creator']")?.dataset.handle;
+  if (!handle) return;
+  const paint = () => resolveChannel(handle).then((meta) => { if (meta) paintAvatar(handle, meta); });
+  if (!unlocked || channelCache.has(handle)) {
+    paint();
+    return;
+  }
+  if (videoById(slide.dataset.id)?.avatar) return;
+  avatarTimer = setTimeout(() => {
+    const now = Date.now();
+    if (now < apiHoldUntil || now - lastAvatarAt < 8000) return;
+    lastAvatarAt = now;
+    paint();
+  }, 1500);
 }
 
 function setActive(index) {
@@ -470,10 +544,11 @@ function setActive(index) {
   const slide = slideAt(index);
   slide?.classList.add("is-active");
   if (slide?.dataset.id) watchId(slide.dataset.id);
-  const handle = slide?.querySelector("[data-action='creator']")?.dataset.handle;
-  if (handle) resolveChannel(handle).then((meta) => { if (meta) paintAvatar(handle, meta); });
+  loadAvatar(slide);
   syncAll();
   pumpIfNeeded(index);
+  clearTimeout(thinTimer);
+  thinTimer = setTimeout(thinSlides, 350);
 }
 
 function enableSound() {
@@ -510,7 +585,7 @@ function paintSlide(id) {
   const video = videoById(id);
   if (!video) return;
   scroller.querySelectorAll(".slide").forEach((slide) => {
-    if (slide.dataset.id !== id) return;
+    if (slide.dataset.id !== id || slide.dataset.thin) return;
     const liked = !!likes()[id];
     const saved = !!saves()[id];
     const likeBtn = slide.querySelector("[data-action='like']");
@@ -544,6 +619,7 @@ function toggleLike(id, fromDoubleTap) {
   if (!map[id]) {
     map[id] = true;
     learnTaste(video, 5);
+    feedFromLike(video);
     if (video && !fromDoubleTap) pushActivity(`You liked a video by @${video.handle}`);
     if (navigator.vibrate) navigator.vibrate(12);
   } else if (!fromDoubleTap) {
@@ -1011,105 +1087,256 @@ function takePool(count) {
 
 async function fetchJson(url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+  if (response.status === 429) apiHoldUntil = Date.now() + 20000;
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
 }
 
-async function seedTasteJobs() {
-  if (tasteReady) return;
-  tasteReady = true;
+function tagMemory() {
+  const data = load("tt-tags", {});
+  return data && typeof data === "object" ? data : {};
+}
+
+function bankVideo(video) {
+  bank.push(video);
+  banked += 1;
+}
+
+function addTagJob(tag, front) {
+  if (!tag || tagJobs.some((job) => job.tag === tag)) return;
+  const saved = tagMemory()[tag] || {};
+  if (saved.cold > Date.now()) return;
+  const job = { tag, page: Math.max(1, saved.page || 1), good: Boolean(saved.good), misses: 0, fails: 0 };
+  if (front) tagJobs.unshift(job);
+  else tagJobs.push(job);
+}
+
+function addChannelJob(authorId, name, front) {
+  if (!authorId || channelJobs.some((job) => job.id === authorId)) return;
+  const job = { id: authorId, name: name || "", continuation: "", queue: [], done: false, fails: 0 };
+  if (front) channelJobs.unshift(job);
+  else channelJobs.push(job);
+}
+
+function seedFeed() {
+  if (feedReady) return;
+  feedReady = true;
   const data = taste();
-  const handles = Object.entries(data.handles).sort((a, b) => (b[1].score || 0) - (a[1].score || 0)).slice(0, 5);
-  for (const [handle, info] of handles) {
-    let authorId = info.authorId || "";
-    if (!authorId) {
-      const meta = await resolveChannel(handle);
-      authorId = meta?.authorId || "";
-      if (authorId) {
-        info.authorId = authorId;
-        data.handles[handle] = info;
-        save("tt-taste", data);
-      }
+  const liked = Object.entries(data.tags).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([tag]) => tag);
+  const tail = FEED_TAGS.slice(6).sort(() => Math.random() - 0.5);
+  const base = [...FEED_TAGS.slice(0, 6), ...tail];
+  while (base.length || liked.length) {
+    if (base.length) addTagJob(base.shift());
+    if (liked.length) addTagJob(liked.shift());
+  }
+  if (!tagJobs.length) {
+    save("tt-tags", {});
+    FEED_TAGS.forEach((tag) => addTagJob(tag));
+  }
+  const creators = Object.entries(data.handles)
+    .filter(([, info]) => (info.score || 0) >= 5)
+    .sort((a, b) => (b[1].score || 0) - (a[1].score || 0))
+    .slice(0, 5);
+  for (const [handle, info] of creators) addChannelJob(info.authorId, info.name || handle);
+}
+
+function feedFromLike(video) {
+  if (!unlocked || !video) return;
+  captionTags(video.caption).slice(0, 2).forEach((tag) => addTagJob(tag, true));
+  if (video.authorId) {
+    addChannelJob(video.authorId, video.name, true);
+    return;
+  }
+  resolveChannel(video.handle).then((meta) => {
+    if (!meta?.authorId) return;
+    video.authorId = meta.authorId;
+    const data = taste();
+    if (data.handles[video.handle]) {
+      data.handles[video.handle].authorId = meta.authorId;
+      save("tt-taste", data);
     }
-    if (authorId && !channelJobs.some((job) => job.id === authorId)) {
-      channelJobs.unshift({ id: authorId, continuation: "", name: info.name || handle });
+    addChannelJob(meta.authorId, meta.name, true);
+  });
+}
+
+function pickTagJob() {
+  const proven = tagJobs.filter((job) => job.good);
+  const untried = tagJobs.filter((job) => !job.good);
+  const explore = untried.length && (!proven.length || refillTurn % 4 === 3);
+  const job = explore ? untried[0] : proven[0];
+  if (!job) return null;
+  tagJobs.splice(tagJobs.indexOf(job), 1);
+  tagJobs.push(job);
+  return job;
+}
+
+async function fetchTagPage(job) {
+  let data;
+  try {
+    data = await fetchJson(`${SHORTS_API}/api/v1/hashtag/${encodeURIComponent(job.tag)}?page=${job.page}`);
+  } catch (error) {
+    if (Date.now() >= apiHoldUntil) job.fails += 1;
+    if (job.fails >= 3) tagJobs.splice(tagJobs.indexOf(job), 1);
+    throw error;
+  }
+  const items = Array.isArray(data) ? data : (Array.isArray(data.results) ? data.results : []);
+  job.page += 1;
+  job.fails = 0;
+  const perCreator = new Map();
+  let shorts = 0;
+  for (const item of items) {
+    const seconds = item.lengthSeconds || 0;
+    if (!isId(item.videoId) || item.liveNow || item.isUpcoming || seconds <= 0 || seconds > 70) continue;
+    shorts += 1;
+    if (skipFetched(item.videoId)) continue;
+    const creator = item.authorId || item.author || "";
+    const count = perCreator.get(creator) || 0;
+    if (count >= 2) continue;
+    perCreator.set(creator, count + 1);
+    holdId(item.videoId);
+    bankVideo(asVideo({
+      id: item.videoId,
+      handle: String(item.author || "youtube").replace(/\s+/g, "").slice(0, 28),
+      name: item.author || "YouTube",
+      caption: item.title || "Short",
+      authorId: item.authorId || "",
+      avatar: bestThumb(item.authorThumbnails),
+    }));
+  }
+  const memory = tagMemory();
+  if (shorts >= 4) {
+    job.good = true;
+    job.misses = 0;
+    memory[job.tag] = { page: job.page, good: true };
+  } else {
+    job.misses += 1;
+    if (!job.good || job.misses >= 2) {
+      tagJobs.splice(tagJobs.indexOf(job), 1);
+      memory[job.tag] = { page: 1, cold: Date.now() + 86400000 * (job.good ? 1 : 3) };
     }
   }
-  for (const [word] of Object.entries(data.words).sort((a, b) => b[1] - a[1]).slice(0, 6)) {
-    if (!tasteQueries.includes(word)) tasteQueries.push(word);
+  save("tt-tags", memory);
+}
+
+async function fetchChannelPage(job) {
+  const path = job.continuation
+    ? `${SHORTS_API}/api/v1/channels/${job.id}/shorts?continuation=${encodeURIComponent(job.continuation)}`
+    : `${SHORTS_API}/api/v1/channels/${job.id}/shorts`;
+  let data;
+  try {
+    data = await fetchJson(path);
+  } catch (error) {
+    if (Date.now() >= apiHoldUntil) job.fails += 1;
+    if (job.fails >= 2) job.done = true;
+    throw error;
+  }
+  const videos = Array.isArray(data.videos) ? data.videos : [];
+  if (data.continuation && data.continuation !== job.continuation) job.continuation = data.continuation;
+  else job.done = true;
+  for (const item of videos) {
+    const seconds = item.lengthSeconds || 0;
+    if (skipFetched(item.videoId) || item.liveNow || seconds > 70) continue;
+    job.queue.push(asVideo({
+      id: item.videoId,
+      handle: String(item.author || job.name || "youtube").replace(/\s+/g, "").slice(0, 28),
+      name: item.author || job.name || "YouTube",
+      caption: item.title || "Short",
+      authorId: item.authorId || job.id,
+      avatar: bestThumb(item.authorThumbnails),
+    }));
   }
 }
 
-async function fetchLiveBatch(want) {
-  await seedTasteJobs();
-  const found = [];
-  let guard = 0;
-  while (found.length < want && guard < 8) {
-    guard += 1;
-    if (!channelJobs.length && tasteQueries.length) {
-      const query = tasteQueries.shift();
-      try {
-        const data = await fetchJson(`${SHORTS_API}/api/v1/search?q=${encodeURIComponent(query)}&type=video&duration=short`);
-        const items = Array.isArray(data) ? data : [];
-        for (const item of items) {
-          if (item.authorId && !channelJobs.some((job) => job.id === item.authorId)) {
-            channelJobs.push({ id: item.authorId, continuation: "", name: item.author || query });
-          }
-          const seconds = item.lengthSeconds || 0;
-          if (skipFetched(item.videoId) || seconds > 70) continue;
-          holdId(item.videoId);
-          found.push(asVideo({
-            id: item.videoId,
-            handle: String(item.author || "youtube").replace(/\s+/g, "").slice(0, 28),
-            name: item.author || "YouTube",
-            caption: item.title || "Short",
-            authorId: item.authorId || "",
-            avatar: bestThumb(item.authorThumbnails),
-          }));
-          if (found.length >= want) break;
-        }
-      } catch { /* Try the next liked topic. */ }
-      continue;
+function releaseChannels() {
+  for (let i = channelJobs.length - 1; i >= 0; i--) {
+    const job = channelJobs[i];
+    let given = 0;
+    while (given < 2 && job.queue.length) {
+      const video = job.queue.shift();
+      if (skipFetched(video.id)) continue;
+      holdId(video.id);
+      bankVideo(video);
+      given += 1;
     }
-    if (!channelJobs.length) {
-      const topic = TOPICS[topicIndex % TOPICS.length];
-      topicIndex += 1;
-      const channels = await fetchJson(`${SHORTS_API}/api/v1/search?q=${encodeURIComponent(topic)}&type=channel`);
-      const channel = (Array.isArray(channels) ? channels : []).find((item) => item.authorId);
-      if (!channel) continue;
-      channelJobs.push({ id: channel.authorId, continuation: "" });
-    }
-    const job = channelJobs[0];
-    const path = job.continuation
-      ? `${SHORTS_API}/api/v1/channels/${job.id}/shorts?continuation=${encodeURIComponent(job.continuation)}`
-      : `${SHORTS_API}/api/v1/channels/${job.id}/shorts`;
-    let data;
-    try {
-      data = await fetchJson(path);
-    } catch {
-      channelJobs.shift();
-      continue;
-    }
-    const videos = Array.isArray(data.videos) ? data.videos : [];
-    if (data.continuation) job.continuation = data.continuation;
-    else channelJobs.shift();
-    if (!videos.length) continue;
-    for (const item of videos) {
-      const seconds = item.lengthSeconds || 0;
-      if (skipFetched(item.videoId) || seconds > 70) continue;
-      holdId(item.videoId);
-      found.push(asVideo({
-        id: item.videoId,
-        handle: String(item.author || "youtube").replace(/\s+/g, "").slice(0, 28),
-        name: item.author || "YouTube",
-        caption: item.title || "Short",
-        authorId: item.authorId || job.id,
-        avatar: bestThumb(item.authorThumbnails),
-      }));
-      if (found.length >= want) break;
-    }
+    if (job.done && !job.queue.length) channelJobs.splice(i, 1);
   }
-  return found;
+}
+
+function tasteBoost(video, data) {
+  let boost = 0;
+  const creator = data.handles[video.handle];
+  if (creator) boost += Math.min(0.5, (creator.score || 0) / 20);
+  let match = 0;
+  for (const tag of captionTags(video.caption)) match += Math.min(0.2, (data.tags[tag] || 0) / 25);
+  const words = decodeText(video.caption || "").toLowerCase().split(/[^a-z0-9]+/);
+  for (const word of new Set(words)) match += Math.min(0.1, (data.words[word] || 0) / 50);
+  return boost + Math.min(0.5, match);
+}
+
+function drawFeed(count) {
+  const data = taste();
+  const out = [];
+  while (out.length < count && bank.length) {
+    const spaced = bank.some((video) => !recentHandles.includes(video.handle));
+    let best = -1;
+    let bestScore = -1;
+    bank.forEach((video, index) => {
+      if (spaced && recentHandles.includes(video.handle)) return;
+      const score = Math.random() + tasteBoost(video, data);
+      if (score > bestScore) {
+        bestScore = score;
+        best = index;
+      }
+    });
+    const [video] = bank.splice(best, 1);
+    recentHandles.push(video.handle);
+    if (recentHandles.length > 4) recentHandles.shift();
+    out.push(video);
+  }
+  return out;
+}
+
+async function refillBank() {
+  if (refilling || !unlocked) return;
+  refilling = true;
+  const before = banked;
+  let errors = 0;
+  try {
+    for (let round = 0; round < 3 && bank.length < BANK_LOW && errors < 2; round++) {
+      releaseChannels();
+      if (bank.length >= BANK_LOW || Date.now() < apiHoldUntil) break;
+      if (!tagJobs.length) {
+        save("tt-tags", {});
+        FEED_TAGS.forEach((tag) => addTagJob(tag));
+      }
+      const channel = channelJobs.find((job) => !job.queue.length && !job.done);
+      const useChannel = Boolean(channel) && refillTurn % 3 === 1;
+      const tagJob = useChannel ? null : pickTagJob();
+      refillTurn += 1;
+      try {
+        if (useChannel) await fetchChannelPage(channel);
+        else if (tagJob) await fetchTagPage(tagJob);
+        else break;
+      } catch {
+        errors += 1;
+      }
+    }
+    if (bank.length < 6) takePool(8).forEach(bankVideo);
+  } finally {
+    refilling = false;
+  }
+  if (!unlocked) return;
+  const stalled = banked <= before || errors >= 2 || Date.now() < apiHoldUntil;
+  if (!stalled) {
+    refillMisses = 0;
+  } else {
+    refillMisses += 1;
+    const wait = Math.max(Math.min(60000, 6000 * 2 ** (refillMisses - 1)), apiHoldUntil - Date.now() + 500);
+    refillAfter = Date.now() + wait;
+    clearTimeout(refillTimer);
+    refillTimer = setTimeout(pumpLive, wait + 200);
+  }
+  pumpLive();
 }
 
 function appendSlides(videos) {
@@ -1123,52 +1350,39 @@ function appendSlides(videos) {
   syncAll();
 }
 
-async function pumpLive() {
-  if (!unlocked || pumping) return;
-  const hasTaste = Object.keys(taste().handles).length > 0 || Object.keys(taste().words).length > 0;
-  if (!hasTaste) {
-    const pooled = takePool(8);
-    if (pooled.length) {
-      live.push(...pooled);
-      if (screen === "feed" && feedMode === "foryou") appendSlides(pooled);
-      return;
-    }
-  }
-  pumping = true;
-  try {
-    const fresh = await fetchLiveBatch(8);
+function pumpLive() {
+  if (!unlocked || screen !== "feed" || feedMode !== "foryou") return;
+  const hasSlides = Boolean(scroller.querySelector(".slide"));
+  const ahead = hasSlides ? slideCount() - 1 - Math.max(activeIndex, 0) : -1;
+  if (ahead < FEED_AHEAD) {
+    const fresh = drawFeed(FEED_AHEAD);
     if (fresh.length) {
       live.push(...fresh);
-      if (screen === "feed" && feedMode === "foryou") appendSlides(fresh);
-      return;
+      const moveOn = leaveStarter && hasSlides && activeId() === STARTER.id;
+      leaveStarter = false;
+      if (hasSlides) appendSlides(fresh);
+      else renderFeed(false);
+      if (moveOn) go(1);
     }
-    const pooled = takePool(8);
-    if (!pooled.length) return;
-    live.push(...pooled);
-    if (screen === "feed" && feedMode === "foryou") appendSlides(pooled);
-  } catch {
-    if (!liveFailed) {
-      liveFailed = true;
-      toast("Couldn't load more Shorts");
-    }
-  } finally {
-    pumping = false;
   }
+  if (bank.length < BANK_LOW && !refilling && Date.now() >= refillAfter) refillBank();
 }
 
 async function startUnlimited() {
-  feedMode = "foryou";
+  const inPlace = feedMode === "foryou" && Boolean(scroller.querySelector(".slide"));
   unlocked = true;
-  showScreen("feed");
+  feedMode = "foryou";
   scroller.classList.add("live");
-  scroller.innerHTML = `<div class="empty"><h2>For You</h2><p>Loading your feed…</p></div>`;
+  seedFeed();
   await loadPool();
-  let first = [];
-  try { first = await fetchLiveBatch(8); } catch { first = []; }
-  if (first.length < 4) first.push(...takePool(8 - first.length));
-  live.push(...first);
-  renderFeed(false);
-  pumpLive();
+  takePool(10).forEach(bankVideo);
+  if (searchOpen) closeSearch();
+  if (!inPlace) {
+    live.push(...drawFeed(FEED_AHEAD));
+    renderFeed(false);
+  }
+  leaveStarter = inPlace && activeId() === STARTER.id;
+  showScreen("feed");
 }
 
 async function fetchFollowBatch(want) {
@@ -1419,8 +1633,10 @@ function showScreen(name) {
   if (name === "friends") renderFriends();
   if (name === "inbox") renderInbox();
   if (name === "profile") renderProfile();
-  if (name === "feed") syncAll();
-  else {
+  if (name === "feed") {
+    syncAll();
+    pumpIfNeeded(Math.max(activeIndex, 0));
+  } else {
     scroller.querySelectorAll("iframe").forEach((frame) => {
       commandFrame(frame, "mute");
       commandFrame(frame, "pauseVideo");
@@ -1729,9 +1945,15 @@ window.addEventListener("pageshow", (event) => {
   followingVideos.splice(0);
   searchVideos.splice(0);
   followJobs.splice(0);
+  bank.splice(0);
+  tagJobs.splice(0);
   channelJobs.splice(0);
-  tasteQueries.splice(0);
-  tasteReady = false;
+  recentHandles.splice(0);
+  feedReady = false;
+  leaveStarter = false;
+  refillAfter = 0;
+  refillMisses = 0;
+  clearTimeout(refillTimer);
   poolCursor = 0;
   sessionIds.clear();
   feedMode = "foryou";
@@ -1743,10 +1965,5 @@ window.addEventListener("pageshow", (event) => {
 
 paintInboxDot();
 renderFeed(false);
-const splash = document.querySelector("#splash");
-setTimeout(() => {
-  splash.classList.add("hide");
-  setTimeout(() => splash.remove(), 400);
-}, 1100);
 paintScreens();
 paintInstall();
