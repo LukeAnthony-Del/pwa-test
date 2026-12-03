@@ -3,7 +3,12 @@ const CRED_KEY = "tt-fingerprint";
 const FEED_TAGS = ["viral", "funnyvideo", "food", "magic", "shortsvideo", "shorts", "comedy", "memes", "soccer", "basketball", "gaming", "animals", "dance", "travel", "cars", "fitness", "diy", "nature", "science", "art", "music", "pets", "satisfying", "trending"];
 const PLAIN_TAGS = new Set(["shorts", "short", "viral", "fyp", "foryou", "foryoupage", "trending", "youtubeshorts", "ytshorts", "shortsfeed", "shortsvideo", "shortvideo", "youtube", "tiktok", "reels", "explore", "subscribe", "like", "video", "videos"]);
 const BANK_LOW = 14;
-const FEED_AHEAD = 8;
+const FEED_AHEAD = 6;
+const FEED_URLS = [
+  "https://raw.githubusercontent.com/LukeAnthony-Del/Tiktok.com/feed-data/feed.json",
+  "./feed.json",
+];
+const AVATAR_HOST = "https://yt3.ggpht.com/";
 
 function hashStats(id) {
   let h = 2166136261;
@@ -43,6 +48,7 @@ const BOOK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 4.2h9.6a
 const BOOK_ON = BOOK;
 const SHARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.4 4.7c.5-.4 1.3-.1 1.3.6v2.2c2.4.2 5.8 1.6 6.2 5.5.1.8-.8 1.2-1.3.6-1.3-1.5-3.2-2.3-4.9-2.5v2.3c0 .7-.8 1-1.3.6L7.6 11a.85.85 0 0 1 0-1.3l5.8-5z"/></svg>';
 const NOTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 6.2v9.2a3.1 3.1 0 1 1-1.6-2.7V8.2l8.4-1.7v7.1a3.1 3.1 0 1 1-1.6-2.7V5.1L9 6.2z"/></svg>';
+const FAST = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.5 6.3v11.4a.6.6 0 0 0 .95.5l7.05-5.2v4.7a.6.6 0 0 0 .95.5l7.8-5.7a.6.6 0 0 0 0-1l-7.8-5.7a.6.6 0 0 0-.95.5V11L4.45 5.8a.6.6 0 0 0-.95.5z"/></svg>';
 
 const app = document.querySelector("#app");
 const scroller = document.querySelector("#scroller");
@@ -106,6 +112,17 @@ let apiHoldUntil = 0;
 let avatarTimer = 0;
 let lastAvatarAt = 0;
 let thinTimer = 0;
+let yt = null;
+let ytJob = null;
+let ytIds = [];
+let ytStartAt = 0;
+let ytTurn = 0;
+let ytDry = false;
+const ytNear = [];
+let activeSince = 0;
+let activeEnded = false;
+let speedTimer = 0;
+let speedOn = false;
 
 function load(key, fallback) {
   try {
@@ -178,20 +195,26 @@ function isId(id) {
 
 const watchedIds = new Set((load("tt-seen", []) || []).filter((id) => isId(id) && id !== STARTER.id));
 const sessionIds = new Set();
+const badIds = new Set((load("tt-bad", []) || []).filter(isId));
 
 function holdId(id) {
   if (isId(id)) sessionIds.add(id);
 }
 
 function skipFetched(id) {
-  return !isId(id) || id === STARTER.id || watchedIds.has(id) || sessionIds.has(id);
+  return !isId(id) || id === STARTER.id || watchedIds.has(id) || sessionIds.has(id) || badIds.has(id);
+}
+
+function markBad(id) {
+  if (!isId(id) || id === STARTER.id || badIds.has(id)) return;
+  badIds.add(id);
+  save("tt-bad", [...badIds].slice(-1500));
 }
 
 function watchId(id) {
   if (!unlocked || !isId(id) || id === STARTER.id || watchedIds.has(id)) return;
   watchedIds.add(id);
   save("tt-seen", [...watchedIds].slice(-5000));
-  learnTaste(videoById(id), 1);
 }
 
 const TASTE_STOP = new Set(["this", "that", "with", "from", "your", "have", "just", "like", "video", "shorts", "short", "youtube", "about", "what", "when", "they", "them", "then", "than", "into", "over", "after", "before", "been", "were", "will", "would", "could", "should", "there", "their", "here"]);
@@ -312,10 +335,7 @@ function slideHtml(video) {
     </div>
     <div class="hit" data-action="hit"></div>
     <div class="scrim"></div>
-    <div class="err">
-      <p>This Short can't play here</p>
-      <button type="button" data-action="next">Next</button>
-    </div>
+    <div class="speed" aria-hidden="true">Speed 2x${FAST}</div>
     <div class="meta">
       <button class="handle" type="button" data-action="creator" data-handle="${escapeHtml(video.handle)}">@${escapeHtml(video.handle)}</button>
       <p class="caption" data-action="caption">${captionHtml(video.caption)}</p>
@@ -495,7 +515,7 @@ function thinSlides() {
     const far = Math.abs(at - activeIndex) > 12;
     if (far && !slide.dataset.thin) {
       slide.dataset.thin = "1";
-      slide.classList.remove("is-playing", "is-paused", "is-error");
+      slide.classList.remove("is-playing", "is-paused", "is-fast");
       slide.innerHTML = "";
     } else if (!far && slide.dataset.thin) {
       const video = videoById(slide.dataset.id);
@@ -538,8 +558,12 @@ function setActive(index) {
     pumpIfNeeded(index);
     return;
   }
+  scoreLeave();
+  stopSpeed();
   userPaused = false;
   activeIndex = index;
+  activeSince = Date.now();
+  activeEnded = false;
   scroller.querySelectorAll(".slide").forEach((slide) => slide.classList.remove("is-paused", "is-active"));
   const slide = slideAt(index);
   slide?.classList.add("is-active");
@@ -549,6 +573,76 @@ function setActive(index) {
   pumpIfNeeded(index);
   clearTimeout(thinTimer);
   thinTimer = setTimeout(thinSlides, 350);
+}
+
+function scoreLeave() {
+  const id = activeId();
+  const since = activeSince;
+  activeSince = 0;
+  if (!unlocked || !id || !since || id === STARTER.id) return;
+  const video = videoById(id);
+  if (!video) return;
+  const seconds = (Date.now() - since) / 1000;
+  if (activeEnded || seconds >= 15) {
+    learnTaste(video, 2);
+    engage(video, 2);
+  } else if (seconds < 2.5) {
+    learnTaste(video, -1);
+  }
+}
+
+function startSpeed() {
+  speedTimer = 0;
+  const slide = slideAt(activeIndex);
+  const frame = slide?.querySelector("iframe");
+  if (!frame || userPaused || !shouldPlay()) return;
+  speedOn = true;
+  slide.classList.add("is-fast");
+  commandFrame(frame, "setPlaybackRate", [2]);
+  if (navigator.vibrate) navigator.vibrate(8);
+}
+
+function stopSpeed() {
+  clearTimeout(speedTimer);
+  speedTimer = 0;
+  if (!speedOn) return false;
+  speedOn = false;
+  scroller.querySelectorAll(".slide.is-fast").forEach((slide) => {
+    slide.classList.remove("is-fast");
+    commandFrame(slide.querySelector("iframe"), "setPlaybackRate", [1]);
+  });
+  return true;
+}
+
+function dropSlide(slide) {
+  const slides = [...scroller.querySelectorAll(".slide")];
+  const index = slides.indexOf(slide);
+  if (index < 0) return;
+  const id = slide.dataset.id;
+  markBad(id);
+  if (slides.length < 2) {
+    slide.dataset.dead = "1";
+    return;
+  }
+  for (const list of [manual, live, followingVideos, searchVideos]) {
+    const at = list.findIndex((video) => video.id === id);
+    if (at >= 0) list.splice(at, 1);
+  }
+  slide.remove();
+  if (index < activeIndex) {
+    activeIndex -= 1;
+    scroller.scrollTop = activeIndex * scroller.clientHeight;
+    syncAll();
+  } else if (index === activeIndex) {
+    const next = Math.min(index, slides.length - 2);
+    activeIndex = -1;
+    activeSince = 0;
+    scroller.scrollTop = next * scroller.clientHeight;
+    setActive(next);
+  } else {
+    syncAll();
+  }
+  pumpIfNeeded(Math.max(activeIndex, 0));
 }
 
 function enableSound() {
@@ -620,11 +714,13 @@ function toggleLike(id, fromDoubleTap) {
     map[id] = true;
     learnTaste(video, 5);
     feedFromLike(video);
+    engage(video, 5);
     if (video && !fromDoubleTap) pushActivity(`You liked a video by @${video.handle}`);
     if (navigator.vibrate) navigator.vibrate(12);
   } else if (!fromDoubleTap) {
     delete map[id];
     learnTaste(video, -5);
+    engage(video, -5);
   }
   save("tt-likes", map);
   paintSlide(id);
@@ -635,6 +731,7 @@ function toggleSave(id) {
   if (map[id]) delete map[id];
   else map[id] = true;
   save("tt-saves", map);
+  if (map[id]) engage(videoById(id), 3);
   paintSlide(id);
   toast(map[id] ? "Saved" : "Removed");
 }
@@ -1092,6 +1189,208 @@ async function fetchJson(url) {
   return response.json();
 }
 
+function loadYt() {
+  if (yt) return Promise.resolve();
+  if (ytJob) return ytJob;
+  ytJob = (async () => {
+    for (const url of FEED_URLS) {
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(7000) });
+        if (!response.ok) continue;
+        const data = await response.json();
+        if (!data || typeof data.videos !== "object" || !Array.isArray(data.start) || !data.start.length) continue;
+        yt = data;
+        ytIds = Object.keys(data.videos);
+        ytStartAt = 0;
+        ytDry = false;
+        return;
+      } catch { /* try the copy that ships with the app */ }
+    }
+    ytJob = null;
+  })();
+  return ytJob;
+}
+
+function ytRow(id) {
+  const row = yt?.videos[id];
+  return Array.isArray(row) ? row : null;
+}
+
+function ytNext(id) {
+  const row = ytRow(id);
+  return row && Array.isArray(row[6]) ? row[6] : [];
+}
+
+function ytPeek(id) {
+  const row = ytRow(id);
+  return { handle: row?.[2] || "", caption: row?.[0] || "" };
+}
+
+function ytVideo(id) {
+  const row = ytRow(id);
+  if (!row) return null;
+  const avatar = String(row[4] || "");
+  return asVideo({
+    id,
+    caption: row[0],
+    name: row[1],
+    handle: row[2] || String(row[1] || "youtube").replace(/\s+/g, ""),
+    authorId: row[3],
+    avatar: avatar && !avatar.startsWith("http") ? AVATAR_HOST + avatar : avatar,
+  });
+}
+
+function ytFresh(id) {
+  return Boolean(ytRow(id)) && !skipFetched(id);
+}
+
+function interest() {
+  const list = load("tt-interest", []);
+  return Array.isArray(list) ? list.filter((item) => item && isId(item.id)) : [];
+}
+
+function engage(video, weight) {
+  if (!unlocked || !video || video.id === STARTER.id) return;
+  const list = interest();
+  const next = ytNext(video.id).slice(0, 8);
+  const prior = list.find((item) => item.id === video.id);
+  if (prior) {
+    prior.w = Math.min(12, (prior.w || 0) + weight);
+    prior.t = Date.now();
+    if (next.length) prior.n = next;
+  } else if (weight > 0) {
+    list.push({ id: video.id, w: weight, t: Date.now(), n: next });
+  }
+  const kept = list.filter((item) => item.w > 0).sort((a, b) => b.t - a.t).slice(0, 80);
+  save("tt-interest", kept);
+  if (weight <= 0) return;
+  const follow = next.filter((id) => ytFresh(id) && !ytNear.includes(id));
+  if (!follow.length) return;
+  if (weight < 5) {
+    ytNear.push(follow[0]);
+    return;
+  }
+  ytNear.unshift(...follow.slice(2, 5));
+  showSoon(follow.slice(0, 2));
+}
+
+function ytRelated() {
+  const scores = new Map();
+  const add = (id, value) => {
+    if (ytFresh(id)) scores.set(id, (scores.get(id) || 0) + value);
+  };
+  const now = Date.now();
+  for (const seed of interest()) {
+    const days = (now - (seed.t || 0)) / 86400000;
+    const pull = (seed.w || 1) / (1 + days / 7);
+    const first = ytNext(seed.id).length ? ytNext(seed.id) : (Array.isArray(seed.n) ? seed.n : []);
+    first.forEach((id, rank) => {
+      const value = pull * (1 - rank * 0.06);
+      add(id, value);
+      ytNext(id).forEach((far, at) => add(far, value * 0.35 * (1 - at * 0.06)));
+    });
+  }
+  return scores;
+}
+
+function drawYt(count) {
+  if (!yt || ytDry) return [];
+  const data = taste();
+  const out = [];
+  const ranked = [...ytRelated()]
+    .map(([id, score]) => [id, score * (0.75 + Math.random() * 0.5) + tasteBoost(ytPeek(id), data)])
+    .sort((a, b) => b[1] - a[1])
+    .map(([id]) => id);
+  const pick = (ids) => {
+    let spare = "";
+    for (const id of ids) {
+      if (!ytFresh(id)) continue;
+      if (!recentHandles.includes(ytPeek(id).handle)) return id;
+      spare = spare || id;
+    }
+    return spare;
+  };
+  const pickStart = () => {
+    while (ytStartAt < yt.start.length && !ytFresh(yt.start[ytStartAt])) ytStartAt += 1;
+    return pick(yt.start.slice(ytStartAt, ytStartAt + 30));
+  };
+  let matched = null;
+  const pickMatched = () => {
+    if (!matched) {
+      matched = ytIds
+        .filter(ytFresh)
+        .map((id) => [id, tasteBoost(ytPeek(id), data)])
+        .filter(([, score]) => score >= 0.2)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 40)
+        .map(([id]) => id);
+    }
+    return pick(matched);
+  };
+  const pickAny = () => {
+    let best = "";
+    let bestScore = -1;
+    for (let i = 0; i < 30 && ytIds.length; i++) {
+      const id = ytIds[Math.floor(Math.random() * ytIds.length)];
+      if (!ytFresh(id)) continue;
+      const peek = ytPeek(id);
+      const score = Math.random() + tasteBoost(peek, data) - (recentHandles.includes(peek.handle) ? 1 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = id;
+      }
+    }
+    return best || ytIds.find(ytFresh) || "";
+  };
+  while (out.length < count) {
+    const explore = ytTurn % 3 === 2;
+    ytTurn += 1;
+    let id = explore ? "" : pick(ytNear) || pick(ranked) || pickMatched();
+    if (!id) id = pickStart();
+    if (!id) id = pick(ranked) || pickMatched() || pickAny();
+    if (!id) {
+      ytDry = true;
+      break;
+    }
+    const video = ytVideo(id);
+    holdId(id);
+    const nearAt = ytNear.indexOf(id);
+    if (nearAt >= 0) ytNear.splice(nearAt, 1);
+    if (!video) continue;
+    recentHandles.push(video.handle);
+    if (recentHandles.length > 4) recentHandles.shift();
+    out.push(video);
+  }
+  return out;
+}
+
+function showSoon(ids) {
+  if (!unlocked || screen !== "feed" || feedMode !== "foryou" || activeIndex < 0) return;
+  const videos = [];
+  for (const id of ids) {
+    if (!ytFresh(id)) continue;
+    const video = ytVideo(id);
+    holdId(id);
+    if (video) videos.push(video);
+  }
+  if (!videos.length) return;
+  const before = slideAt(activeIndex + 3);
+  if (!before) {
+    live.push(...videos);
+    appendSlides(videos);
+    return;
+  }
+  const at = live.findIndex((video) => video.id === before.dataset.id);
+  if (at >= 0) live.splice(at, 0, ...videos);
+  else live.push(...videos);
+  const chunk = document.createElement("div");
+  chunk.innerHTML = videos.map((video) => slideHtml(video)).join("");
+  [...chunk.children].forEach((slide) => scroller.insertBefore(slide, before));
+  bindPosters();
+  sizeSlides();
+  syncAll();
+}
+
 function tagMemory() {
   const data = load("tt-tags", {});
   return data && typeof data === "object" ? data : {};
@@ -1274,6 +1573,12 @@ function tasteBoost(video, data) {
 }
 
 function drawFeed(count) {
+  const out = drawYt(count);
+  if (out.length < count) out.push(...drawBank(count - out.length));
+  return out;
+}
+
+function drawBank(count) {
   const data = taste();
   const out = [];
   while (out.length < count && bank.length) {
@@ -1348,6 +1653,7 @@ function appendSlides(videos) {
   bindPosters();
   sizeSlides();
   syncAll();
+  scroller.querySelectorAll(".slide[data-dead]").forEach((slide) => dropSlide(slide));
 }
 
 function pumpLive() {
@@ -1365,7 +1671,9 @@ function pumpLive() {
       if (moveOn) go(1);
     }
   }
-  if (bank.length < BANK_LOW && !refilling && Date.now() >= refillAfter) refillBank();
+  if (!yt) loadYt().then(() => { if (yt) pumpLive(); });
+  const needBank = !yt || ytDry;
+  if (needBank && bank.length < BANK_LOW && !refilling && Date.now() >= refillAfter) refillBank();
 }
 
 async function startUnlimited() {
@@ -1374,8 +1682,8 @@ async function startUnlimited() {
   feedMode = "foryou";
   scroller.classList.add("live");
   seedFeed();
-  await loadPool();
-  takePool(10).forEach(bankVideo);
+  await Promise.all([loadYt(), loadPool()]);
+  if (!yt) takePool(10).forEach(bankVideo);
   if (searchOpen) closeSearch();
   if (!inPlace) {
     live.push(...drawFeed(FEED_AHEAD));
@@ -1634,6 +1942,7 @@ function showScreen(name) {
   if (name === "inbox") renderInbox();
   if (name === "profile") renderProfile();
   if (name === "feed") {
+    if (activeSince) activeSince = Date.now();
     syncAll();
     pumpIfNeeded(Math.max(activeIndex, 0));
   } else {
@@ -1719,17 +2028,38 @@ window.addEventListener("resize", () => {
   }
 });
 
-document.addEventListener("visibilitychange", () => syncAll());
+document.addEventListener("visibilitychange", () => {
+  stopSpeed();
+  if (activeSince) activeSince = Date.now();
+  syncAll();
+});
 
 let pointerStart = null;
 
 scroller.addEventListener("pointerdown", (event) => {
-  if (!event.target.closest("[data-action='hit']")) return;
+  if (event.button || !event.target.closest("[data-action='hit']")) return;
   pointerStart = { x: event.clientX, y: event.clientY };
+  stopSpeed();
+  speedTimer = setTimeout(startSpeed, 420);
+});
+
+scroller.addEventListener("pointermove", (event) => {
+  if (!pointerStart || !speedTimer) return;
+  const dx = Math.abs(event.clientX - pointerStart.x);
+  const dy = Math.abs(event.clientY - pointerStart.y);
+  if (dx > 14 || dy > 14) {
+    clearTimeout(speedTimer);
+    speedTimer = 0;
+  }
+});
+
+scroller.addEventListener("contextmenu", (event) => {
+  if (event.target.closest("[data-action='hit']")) event.preventDefault();
 });
 
 app.addEventListener("pointerup", (event) => {
-  if (!pointerStart || !event.target.closest("[data-action='hit']")) {
+  const wasFast = stopSpeed();
+  if (!pointerStart || wasFast || !event.target.closest("[data-action='hit']")) {
     pointerStart = null;
     return;
   }
@@ -1741,8 +2071,11 @@ app.addEventListener("pointerup", (event) => {
 });
 
 app.addEventListener("pointercancel", () => {
+  stopSpeed();
   pointerStart = null;
 });
+window.addEventListener("pointerup", stopSpeed);
+window.addEventListener("blur", stopSpeed);
 
 app.addEventListener("click", (event) => {
   const target = event.target.closest("[data-action]");
@@ -1780,8 +2113,6 @@ app.addEventListener("click", (event) => {
     openCreator(target.dataset.handle);
   } else if (action === "caption") {
     target.classList.toggle("open");
-  } else if (action === "next") {
-    go(1);
   } else if (action === "close") {
     closeSheet();
   } else if (action === "copy") {
@@ -1864,21 +2195,11 @@ window.addEventListener("message", (event) => {
     if (slide.classList.contains("is-active") && !userPaused) slide.classList.remove("is-paused");
   }
   if (state === 0) {
+    if (slide.classList.contains("is-active")) activeEnded = true;
     commandFrame(frame, "seekTo", [0, true]);
     commandFrame(frame, "playVideo");
   }
-  if (data.event === "onError") {
-    const code = Number(data.info);
-    if (code === 5) return;
-    slide.classList.add("is-error");
-    const slides = [...scroller.querySelectorAll(".slide")];
-    const index = slides.indexOf(slide);
-    if (index === activeIndex && slides.length > 1) {
-      setTimeout(() => {
-        if (index === activeIndex) go(index >= slides.length - 1 ? -1 : 1);
-      }, 400);
-    }
-  }
+  if (data.event === "onError" && Number(data.info) !== 5) dropSlide(slide);
 });
 
 window.addEventListener("beforeinstallprompt", (event) => {
@@ -1949,6 +2270,11 @@ window.addEventListener("pageshow", (event) => {
   tagJobs.splice(0);
   channelJobs.splice(0);
   recentHandles.splice(0);
+  ytNear.splice(0);
+  ytStartAt = 0;
+  ytDry = false;
+  activeSince = 0;
+  stopSpeed();
   feedReady = false;
   leaveStarter = false;
   refillAfter = 0;
@@ -1967,3 +2293,4 @@ paintInboxDot();
 renderFeed(false);
 paintScreens();
 paintInstall();
+setTimeout(loadYt, 1200);

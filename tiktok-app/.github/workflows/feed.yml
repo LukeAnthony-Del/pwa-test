@@ -1,0 +1,56 @@
+name: Refresh the Shorts feed
+
+# Walks YouTube's Shorts feed every few hours and saves it on the feed-data
+# branch, where the app reads it. The app itself is not rebuilt.
+
+on:
+  schedule:
+    - cron: "23 */4 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tools/crawl.py
+      - .github/workflows/feed.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: feed
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect the feed
+        run: |
+          if git fetch --depth 1 origin feed-data; then
+            git show FETCH_HEAD:feed.json > /tmp/last.json
+          else
+            cp feed.json /tmp/last.json
+          fi
+          python3 tools/crawl.py --in /tmp/last.json --out /tmp/feed.json
+
+      - name: Save it on the feed-data branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --depth 1 origin feed-data; then
+            git checkout -B feed-data FETCH_HEAD
+          else
+            git checkout --orphan feed-data
+            git rm -rf --quiet .
+          fi
+          cp /tmp/feed.json feed.json
+          git add feed.json
+          if git diff --cached --quiet; then
+            echo "Nothing new."
+          else
+            git commit -m "Refresh the Shorts feed"
+            git push origin feed-data
+          fi

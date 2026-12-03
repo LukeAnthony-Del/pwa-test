@@ -1,10 +1,11 @@
-const CACHE = "tiktok-app-v12";
+const CACHE = "tiktok-app-v13";
 const ASSETS = [
   "./",
   "index.html",
   "styles.css",
   "app.js",
   "shorts.json",
+  "feed.json",
   "manifest.json",
   "icon-192.png",
   "icon-512.png",
