@@ -57,9 +57,15 @@ const backdrop = document.querySelector("#backdrop");
 const searchLayer = document.querySelector("#search");
 const inboxDot = document.querySelector("#inbox-dot");
 
-const players = new Map();
-const ready = new WeakSet();
-let ytOk = false;
+const slideList = scroller.getElementsByClassName("slide");
+const players = [];
+const PLAYER_COUNT = 3;
+let reuseMisses = 0;
+let feedDir = 1;
+let backSteps = 0;
+let settleTimer = 0;
+let watchingId = "";
+let seenTimer = 0;
 let activeIndex = -1;
 let userPaused = false;
 let soundOn = false;
@@ -145,6 +151,7 @@ function profile() { return load("tt-profile", { name: "You", handle: "you" }); 
 
 function decodeText(value) {
   let text = String(value ?? "");
+  if (!text.includes("&")) return text;
   const box = document.createElement("textarea");
   for (let i = 0; i < 2; i++) {
     box.innerHTML = text;
@@ -214,6 +221,14 @@ function markBad(id) {
 function watchId(id) {
   if (!unlocked || !isId(id) || id === STARTER.id || watchedIds.has(id)) return;
   watchedIds.add(id);
+  clearTimeout(seenTimer);
+  seenTimer = setTimeout(saveSeen, 1500);
+}
+
+function saveSeen() {
+  if (!seenTimer) return;
+  clearTimeout(seenTimer);
+  seenTimer = 0;
   save("tt-seen", [...watchedIds].slice(-5000));
 }
 
@@ -295,6 +310,10 @@ function poster(id) {
   return `https://i.ytimg.com/vi/${id}/oar2.jpg`;
 }
 
+function firstFrame(id) {
+  return `https://i.ytimg.com/vi/${id}/frame0.jpg`;
+}
+
 function ago(time) {
   const seconds = Math.max(0, Math.round((Date.now() - time) / 1000));
   if (seconds < 60) return "now";
@@ -331,7 +350,7 @@ function slideHtml(video) {
   const photo = video.avatar ? ` has-photo" style="--h:${hue(video.handle)};background-image:url('${cssUrl(video.avatar)}')` : `" style="--h:${hue(video.handle)}`;
   return `<article class="slide" data-id="${video.id}">
     <div class="stage">
-      <img class="poster" alt="" src="${poster(video.id)}" data-fallback="https://i.ytimg.com/vi/${video.id}/hqdefault.jpg" />
+      <img class="poster" alt="" decoding="async" src="${firstFrame(video.id)}" data-fallback="${poster(video.id)} https://i.ytimg.com/vi/${video.id}/hqdefault.jpg" />
     </div>
     <div class="hit" data-action="hit"></div>
     <div class="scrim"></div>
@@ -360,35 +379,41 @@ function bindPosters() {
     if (img.dataset.bound) return;
     img.dataset.bound = "1";
     img.addEventListener("error", () => {
-      if (img.dataset.fallback && img.src !== img.dataset.fallback) img.src = img.dataset.fallback;
+      const rest = (img.dataset.fallback || "").split(" ").filter(Boolean);
+      const next = rest.shift();
+      img.dataset.fallback = rest.join(" ");
+      if (next) img.src = next;
     });
   });
 }
 
-function sizeSlides() {
-  const height = scroller.clientHeight;
-  scroller.querySelectorAll(".slide").forEach((slide) => {
-    slide.style.height = height + "px";
-  });
+function sizeSlides(list) {
+  const height = scroller.clientHeight + "px";
+  for (const slide of list || slideList) slide.style.height = height;
 }
 
 function slideCount() {
-  return scroller.querySelectorAll(".slide").length;
+  return slideList.length;
 }
 
 function slideAt(index) {
-  return scroller.querySelectorAll(".slide")[index] || null;
+  return slideList[index] || null;
 }
 
-function destroyPlayers() {
-  for (const player of players.values()) {
-    try { player.destroy(); } catch { /* already gone */ }
-  }
-  players.clear();
+function jumpTo(index) {
+  // Straight there, without the smooth glide the unlocked feed uses for swipes.
+  scroller.style.scrollBehavior = "auto";
+  scroller.scrollTop = index * scroller.clientHeight;
+  scroller.style.scrollBehavior = "";
+}
+
+function clearFeed(html) {
+  for (const player of players) clearTimeout(player.timer);
+  players.splice(0);
+  scroller.innerHTML = html;
 }
 
 function renderFeed(keepIndex) {
-  destroyPlayers();
   const list = currentList();
   document.querySelectorAll("[data-mode]").forEach((button) => {
     button.classList.toggle("on", button.dataset.mode === feedMode);
@@ -397,17 +422,17 @@ function renderFeed(keepIndex) {
   if (!list.length) {
     activeIndex = -1;
     const following = feedMode === "following";
-    scroller.innerHTML = `<div class="empty"><h2>${following ? "Follow creators" : "For You"}</h2><p>${following ? "Videos from people you follow show up here." : "No new Shorts right now."}</p>${following ? `<button class="primary" type="button" data-action="mode" data-mode="foryou">Watch For You</button>` : ""}</div>`;
+    clearFeed(`<div class="empty"><h2>${following ? "Follow creators" : "For You"}</h2><p>${following ? "Videos from people you follow show up here." : "No new Shorts right now."}</p>${following ? `<button class="primary" type="button" data-action="mode" data-mode="foryou">Watch For You</button>` : ""}</div>`);
     return;
   }
   const next = keepIndex ? Math.min(Math.max(activeIndex, 0), list.length - 1) : 0;
-  scroller.innerHTML = list.map((video) => slideHtml(video)).join("");
+  clearFeed(list.map((video) => slideHtml(video)).join(""));
   bindPosters();
   sizeSlides();
   activeIndex = -1;
   userPaused = false;
-  scroller.scrollTop = next * scroller.clientHeight;
-  setActive(next);
+  jumpTo(next);
+  setActive(next, true);
 }
 
 function shouldPlay() {
@@ -441,59 +466,209 @@ function commandFrame(frame, func, args) {
   }), "*");
 }
 
-function preloadFrame(index) {
-  const slide = slideAt(index);
-  if (!slide || slide.dataset.thin || slide.querySelector("iframe")) return;
-  const iframe = document.createElement("iframe");
-  iframe.className = "holder";
-  iframe.title = "Short";
-  iframe.allow = "autoplay; encrypted-media; picture-in-picture";
-  iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-  const startNow = index === activeIndex || index === activeIndex + 1;
-  iframe.src = frameSrc(slide.dataset.id, startNow);
-  iframe.addEventListener("load", () => {
-    iframe.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: iframe.id || String(index) }), "*");
-    commandFrame(iframe, "unloadModule", ["captions"]);
-    syncOne(index);
+// A few YouTube players are kept for the whole session and handed from video to
+// video. Loading a new video into a running player is much lighter than starting
+// a new player, which is what made fast scrolling stall.
+
+function playerFor(slide) {
+  return players.find((player) => player.slide === slide) || null;
+}
+
+function makePlayer() {
+  const box = document.createElement("div");
+  box.className = "player";
+  const frame = document.createElement("iframe");
+  frame.title = "Short";
+  frame.allow = "autoplay; encrypted-media; picture-in-picture";
+  frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+  box.appendChild(frame);
+  const player = {
+    box,
+    frame,
+    slide: null,
+    id: "",
+    shown: "",
+    booted: false,
+    started: false,
+    rewind: false,
+    askedAt: 0,
+    timer: 0,
+  };
+  frame.addEventListener("load", () => {
+    if (!player.id) return;
+    frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: "player" }), "*");
+    player.booted = true;
+    player.shown = player.id;
+    commandFrame(frame, "unloadModule", ["captions"]);
+    syncPlayers(false);
   });
-  slide.querySelector(".stage").appendChild(iframe);
+  players.push(player);
+  return player;
 }
 
-function warmIndexes(index) {
-  const count = slideCount();
-  const list = [];
-  for (const offset of [0, 1, 2, -1]) {
-    const next = index + offset;
-    if (next >= 0 && next < count && !list.includes(next)) list.push(next);
+function bootPlayer(player) {
+  clearTimeout(player.timer);
+  player.booted = false;
+  player.shown = "";
+  const url = frameSrc(player.id, true);
+  if (!player.box.isConnected) {
+    player.frame.src = url;
+    scroller.appendChild(player.box);
+    return;
   }
-  return list;
+  try {
+    player.frame.contentWindow.location.replace(url);
+  } catch {
+    player.frame.src = url;
+  }
 }
 
-function syncOne(index) {
-  const slide = slideAt(index);
-  const frame = slide?.querySelector("iframe");
-  if (!slide || !frame) return;
-  const active = index === activeIndex;
-  const warm = index === activeIndex + 1;
-  const play = shouldPlay() && ((active && !userPaused) || warm);
-  slide.classList.toggle("is-active", active);
-  if (play) {
-    commandFrame(frame, "mute");
-    commandFrame(frame, "playVideo");
-    if (active && soundOn && !userPaused) commandFrame(frame, "unMute");
+function freePlayer(player) {
+  clearTimeout(player.timer);
+  if (player.slide) player.slide.classList.remove("is-playing", "is-paused", "is-fast");
+  player.slide = null;
+  player.id = "";
+  player.started = false;
+  player.rewind = false;
+  commandFrame(player.frame, "mute");
+  commandFrame(player.frame, "pauseVideo");
+}
+
+function assignPlayer(player, slide) {
+  const id = slide.dataset.id;
+  if (player.slide && player.slide !== slide) player.slide.classList.remove("is-playing", "is-paused", "is-fast");
+  player.slide = slide;
+  if (player.id === id) return;
+  clearTimeout(player.timer);
+  player.id = id;
+  player.started = false;
+  player.rewind = false;
+  player.askedAt = performance.now();
+  if (player.booted && reuseMisses < 2) {
+    commandFrame(player.frame, "mute");
+    commandFrame(player.frame, "setPlaybackRate", [1]);
+    commandFrame(player.frame, "loadVideoById", [id, 0]);
+    player.timer = setTimeout(() => checkPlayer(player, id), 3000);
   } else {
-    commandFrame(frame, "mute");
-    commandFrame(frame, "pauseVideo");
+    bootPlayer(player);
   }
 }
 
-function syncAll() {
-  const keep = new Set(warmIndexes(Math.max(activeIndex, 0)));
-  scroller.querySelectorAll(".slide").forEach((slide, index) => {
-    if (!keep.has(index)) slide.querySelector("iframe")?.remove();
-  });
-  keep.forEach((index) => preloadFrame(index));
-  keep.forEach((index) => syncOne(index));
+function checkPlayer(player, id) {
+  if (player.id !== id || !player.slide) return;
+  if (player.shown !== id) {
+    // The running player never took the new video, so start a new one for it.
+    reuseMisses += 1;
+    bootPlayer(player);
+  } else if (!player.started) {
+    commandFrame(player.frame, "playVideo");
+  }
+}
+
+function playerCurrent(player) {
+  return player.shown === player.id || performance.now() - player.askedAt > 1500;
+}
+
+function fillPlayers() {
+  const wanted = [];
+  for (const step of [0, 1, 2]) {
+    const slide = slideList[activeIndex + step * feedDir];
+    if (slide && !slide.dataset.thin && !slide.dataset.dead && !wanted.includes(slide)) wanted.push(slide);
+  }
+  const far = (player) => {
+    if (!player.slide || !player.slide.isConnected) return Infinity;
+    return Math.abs(Array.prototype.indexOf.call(slideList, player.slide) - activeIndex);
+  };
+  const spare = players.filter((player) => !wanted.includes(player.slide)).sort((a, b) => far(b) - far(a));
+  for (const slide of wanted) {
+    if (playerFor(slide)) continue;
+    const player = spare.shift() || (players.length < PLAYER_COUNT ? makePlayer() : null);
+    if (!player) break;
+    assignPlayer(player, slide);
+  }
+}
+
+function placePlayers() {
+  const lead = slideList[activeIndex];
+  if (!lead) return;
+  for (const player of players) {
+    const slide = player.slide;
+    if (!slide || !slide.isConnected) continue;
+    // A video that has not started yet waits behind the one on screen, because
+    // phones only start a video that is inside the screen. Once it is ready it
+    // moves to its own place in the feed.
+    const spot = player.started || slide === lead ? slide : lead;
+    const top = spot.offsetTop + "px";
+    const height = spot.offsetHeight + "px";
+    const order = slide === lead ? "1" : "0";
+    if (player.box.style.top !== top) player.box.style.top = top;
+    if (player.box.style.height !== height) player.box.style.height = height;
+    if (player.box.style.zIndex !== order) player.box.style.zIndex = order;
+  }
+}
+
+function applyPlayer(player, lead, settled) {
+  const slide = player.slide;
+  const frame = player.frame;
+  if (!slide || !player.booted) return;
+  const live = shouldPlay();
+  if (slide === lead && live) {
+    if (userPaused) return;
+    commandFrame(frame, soundOn ? "unMute" : "mute");
+    if (!player.started) return;
+    if (player.rewind) {
+      player.rewind = false;
+      commandFrame(frame, "seekTo", [0, true]);
+    }
+    commandFrame(frame, "playVideo");
+    return;
+  }
+  commandFrame(frame, "mute");
+  if (slide === lead) {
+    commandFrame(frame, "pauseVideo");
+    return;
+  }
+  const showing = slide.classList.contains("is-playing");
+  // The video being swiped away keeps moving until the swipe has finished.
+  if (showing && !settled && live) return;
+  if (showing) {
+    slide.classList.remove("is-playing", "is-paused", "is-fast");
+    player.rewind = true;
+  }
+  if (player.started) commandFrame(frame, "pauseVideo");
+}
+
+function syncPlayers(settled) {
+  const lead = slideList[activeIndex];
+  if (!lead) return;
+  placePlayers();
+  for (const player of players) applyPlayer(player, lead, settled);
+}
+
+function onPlayerState(player, state) {
+  const slide = player.slide;
+  if (!slide || !playerCurrent(player)) return;
+  const lead = slide === slideList[activeIndex];
+  if (state === 1) {
+    const first = !player.started;
+    player.started = true;
+    if (first) {
+      commandFrame(player.frame, "unloadModule", ["captions"]);
+      placePlayers();
+    }
+    if (lead && shouldPlay() && !userPaused) {
+      slide.classList.add("is-playing");
+      slide.classList.remove("is-paused");
+    } else if (!slide.classList.contains("is-playing")) {
+      // Not on screen yet: hold it at its first frame so it starts at once later.
+      commandFrame(player.frame, "pauseVideo");
+    }
+  }
+  if (state === 0 && lead) {
+    activeEnded = true;
+    commandFrame(player.frame, "seekTo", [0, true]);
+    commandFrame(player.frame, "playVideo");
+  }
 }
 
 function pumpIfNeeded(index) {
@@ -508,12 +683,13 @@ function pumpIfNeeded(index) {
 }
 
 function thinSlides() {
-  const slides = scroller.querySelectorAll(".slide");
-  if (!unlocked || slides.length < 40) return;
+  if (!unlocked || slideList.length < 40) return;
   let restored = false;
-  slides.forEach((slide, at) => {
+  [...slideList].forEach((slide, at) => {
     const far = Math.abs(at - activeIndex) > 12;
     if (far && !slide.dataset.thin) {
+      const player = playerFor(slide);
+      if (player) freePlayer(player);
       slide.dataset.thin = "1";
       slide.classList.remove("is-playing", "is-paused", "is-fast");
       slide.innerHTML = "";
@@ -529,7 +705,8 @@ function thinSlides() {
   });
   if (restored) {
     bindPosters();
-    syncAll();
+    fillPlayers();
+    syncPlayers(false);
   }
 }
 
@@ -551,33 +728,59 @@ function loadAvatar(slide) {
   }, 1500);
 }
 
-function setActive(index) {
-  if (index < 0 || !slideCount()) return;
-  if (index === activeIndex) {
-    syncAll();
-    pumpIfNeeded(index);
-    return;
+// While the feed is moving only the cheap part runs: the video under the finger
+// starts and the old one goes quiet. Everything else waits for settle().
+function setActive(index, now) {
+  if (index < 0 || index >= slideList.length) return;
+  if (index !== activeIndex) {
+    stopSpeed();
+    slideList[activeIndex]?.classList.remove("is-paused", "is-active");
+    if (activeIndex >= 0 && index > activeIndex) {
+      feedDir = 1;
+      backSteps = 0;
+    } else if (activeIndex >= 0) {
+      backSteps += 1;
+      if (backSteps >= 2) feedDir = -1;
+    }
+    userPaused = false;
+    activeIndex = index;
+    slideList[index].classList.add("is-active");
+    syncPlayers(false);
   }
-  scoreLeave();
-  stopSpeed();
-  userPaused = false;
-  activeIndex = index;
-  activeSince = Date.now();
-  activeEnded = false;
-  scroller.querySelectorAll(".slide").forEach((slide) => slide.classList.remove("is-paused", "is-active"));
-  const slide = slideAt(index);
-  slide?.classList.add("is-active");
-  if (slide?.dataset.id) watchId(slide.dataset.id);
-  loadAvatar(slide);
-  syncAll();
-  pumpIfNeeded(index);
+  if (now) settle();
+  else queueSettle();
+}
+
+function queueSettle() {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(settle, 140);
+}
+
+function settle() {
+  clearTimeout(settleTimer);
+  settleTimer = 0;
+  const slide = slideList[activeIndex];
+  if (!slide) return;
+  const id = slide.dataset.id;
+  if (id !== watchingId) {
+    scoreLeave();
+    watchingId = id;
+    activeSince = Date.now();
+    activeEnded = false;
+    watchId(id);
+    loadAvatar(slide);
+  }
+  fillPlayers();
+  syncPlayers(true);
+  pumpIfNeeded(activeIndex);
   clearTimeout(thinTimer);
-  thinTimer = setTimeout(thinSlides, 350);
+  thinTimer = setTimeout(thinSlides, 400);
 }
 
 function scoreLeave() {
-  const id = activeId();
+  const id = watchingId;
   const since = activeSince;
+  watchingId = "";
   activeSince = 0;
   if (!unlocked || !id || !since || id === STARTER.id) return;
   const video = videoById(id);
@@ -594,11 +797,11 @@ function scoreLeave() {
 function startSpeed() {
   speedTimer = 0;
   const slide = slideAt(activeIndex);
-  const frame = slide?.querySelector("iframe");
-  if (!frame || userPaused || !shouldPlay()) return;
+  const player = slide && playerFor(slide);
+  if (!player || userPaused || !shouldPlay()) return;
   speedOn = true;
   slide.classList.add("is-fast");
-  commandFrame(frame, "setPlaybackRate", [2]);
+  commandFrame(player.frame, "setPlaybackRate", [2]);
   if (navigator.vibrate) navigator.vibrate(8);
 }
 
@@ -609,13 +812,14 @@ function stopSpeed() {
   speedOn = false;
   scroller.querySelectorAll(".slide.is-fast").forEach((slide) => {
     slide.classList.remove("is-fast");
-    commandFrame(slide.querySelector("iframe"), "setPlaybackRate", [1]);
+    const player = playerFor(slide);
+    if (player) commandFrame(player.frame, "setPlaybackRate", [1]);
   });
   return true;
 }
 
 function dropSlide(slide) {
-  const slides = [...scroller.querySelectorAll(".slide")];
+  const slides = [...slideList];
   const index = slides.indexOf(slide);
   if (index < 0) return;
   const id = slide.dataset.id;
@@ -628,20 +832,23 @@ function dropSlide(slide) {
     const at = list.findIndex((video) => video.id === id);
     if (at >= 0) list.splice(at, 1);
   }
+  const player = playerFor(slide);
+  if (player) freePlayer(player);
   slide.remove();
   if (index < activeIndex) {
     activeIndex -= 1;
-    scroller.scrollTop = activeIndex * scroller.clientHeight;
-    syncAll();
+    jumpTo(activeIndex);
   } else if (index === activeIndex) {
     const next = Math.min(index, slides.length - 2);
     activeIndex = -1;
+    watchingId = "";
     activeSince = 0;
-    scroller.scrollTop = next * scroller.clientHeight;
-    setActive(next);
-  } else {
-    syncAll();
+    jumpTo(next);
+    setActive(next, true);
+    return;
   }
+  fillPlayers();
+  syncPlayers(false);
   pumpIfNeeded(Math.max(activeIndex, 0));
 }
 
@@ -649,22 +856,21 @@ function enableSound() {
   soundOn = true;
   userPaused = false;
   slideAt(activeIndex)?.classList.remove("is-paused");
-  syncOne(activeIndex);
+  syncPlayers(false);
 }
 
 function togglePause() {
   const slide = slideAt(activeIndex);
-  const frame = slide?.querySelector("iframe");
-  if (!slide || !frame) return;
+  const player = slide && playerFor(slide);
+  if (!player) return;
   if (slide.classList.contains("is-playing") && !userPaused) {
     userPaused = true;
     slide.classList.add("is-paused");
-    commandFrame(frame, "pauseVideo");
+    commandFrame(player.frame, "pauseVideo");
   } else {
     userPaused = false;
     slide.classList.remove("is-paused");
-    if (soundOn) commandFrame(frame, "unMute");
-    commandFrame(frame, "playVideo");
+    syncPlayers(false);
   }
 }
 
@@ -1014,8 +1220,8 @@ function openVideo(id) {
   renderFeed(false);
   const index = currentList().findIndex((item) => item.id === id);
   if (index >= 0) {
-    scroller.scrollTop = index * scroller.clientHeight;
-    setActive(index);
+    jumpTo(index);
+    setActive(index, true);
   }
 }
 
@@ -1388,7 +1594,8 @@ function showSoon(ids) {
   [...chunk.children].forEach((slide) => scroller.insertBefore(slide, before));
   bindPosters();
   sizeSlides();
-  syncAll();
+  fillPlayers();
+  syncPlayers(false);
 }
 
 function tagMemory() {
@@ -1561,14 +1768,27 @@ function releaseChannels() {
   }
 }
 
+const captionBits = new Map();
+
+function bitsOf(caption) {
+  let bits = captionBits.get(caption);
+  if (!bits) {
+    if (captionBits.size > 8000) captionBits.clear();
+    const text = decodeText(caption || "").toLowerCase();
+    bits = { tags: captionTags(text), words: [...new Set(text.split(/[^a-z0-9]+/))].filter(Boolean) };
+    captionBits.set(caption, bits);
+  }
+  return bits;
+}
+
 function tasteBoost(video, data) {
   let boost = 0;
   const creator = data.handles[video.handle];
-  if (creator) boost += Math.min(0.5, (creator.score || 0) / 20);
+  if (creator) boost += Math.min(0.5, (Number(creator.score) || 0) / 20);
+  const bits = bitsOf(video.caption);
   let match = 0;
-  for (const tag of captionTags(video.caption)) match += Math.min(0.2, (data.tags[tag] || 0) / 25);
-  const words = decodeText(video.caption || "").toLowerCase().split(/[^a-z0-9]+/);
-  for (const word of new Set(words)) match += Math.min(0.1, (data.words[word] || 0) / 50);
+  for (const tag of bits.tags) match += Math.min(0.2, (Number(data.tags[tag]) || 0) / 25);
+  for (const word of bits.words) match += Math.min(0.1, (Number(data.words[word]) || 0) / 50);
   return boost + Math.min(0.5, match);
 }
 
@@ -1651,8 +1871,9 @@ function appendSlides(videos) {
   const slides = [...chunk.children];
   slides.forEach((slide) => scroller.appendChild(slide));
   bindPosters();
-  sizeSlides();
-  syncAll();
+  sizeSlides(slides);
+  fillPlayers();
+  syncPlayers(false);
   scroller.querySelectorAll(".slide[data-dead]").forEach((slide) => dropSlide(slide));
 }
 
@@ -1832,7 +2053,7 @@ async function runSearch(term) {
   closeSearch();
   showScreen("feed");
   document.querySelectorAll("[data-mode]").forEach((button) => button.classList.remove("on"));
-  scroller.innerHTML = `<div class="empty"><h2>Searching</h2><p>${escapeHtml(clean)}</p></div>`;
+  clearFeed(`<div class="empty"><h2>Searching</h2><p>${escapeHtml(clean)}</p></div>`);
   const fresh = await fetchSearchBatch(8);
   if (feedMode !== "search" || searchTerm !== clean) return;
   searchVideos.push(...fresh);
@@ -1847,7 +2068,7 @@ async function setFeedMode(mode) {
     document.querySelectorAll("[data-mode]").forEach((button) => {
       button.classList.toggle("on", button.dataset.mode === "following");
     });
-    scroller.innerHTML = `<div class="empty"><h2>Loading Shorts</h2><p>From people you follow.</p></div>`;
+    clearFeed(`<div class="empty"><h2>Loading Shorts</h2><p>From people you follow.</p></div>`);
     await pumpFollowing();
     if (feedMode !== "following") return;
   }
@@ -1943,13 +2164,12 @@ function showScreen(name) {
   if (name === "profile") renderProfile();
   if (name === "feed") {
     if (activeSince) activeSince = Date.now();
-    syncAll();
+    fillPlayers();
+    syncPlayers(true);
     pumpIfNeeded(Math.max(activeIndex, 0));
   } else {
-    scroller.querySelectorAll("iframe").forEach((frame) => {
-      commandFrame(frame, "mute");
-      commandFrame(frame, "pauseVideo");
-    });
+    stopSpeed();
+    syncPlayers(true);
   }
 }
 
@@ -1997,14 +2217,14 @@ function openSearch() {
   });
   paint();
   input.focus();
-  syncAll();
+  syncPlayers(true);
 }
 
 function closeSearch() {
   searchOpen = false;
   searchLayer.hidden = true;
   searchLayer.innerHTML = "";
-  syncAll();
+  syncPlayers(true);
 }
 
 function indexFromScroll() {
@@ -2013,15 +2233,21 @@ function indexFromScroll() {
 }
 
 scroller.addEventListener("scroll", () => {
-  if (!slideCount()) return;
+  if (!slideList.length) return;
   const index = indexFromScroll();
   if (index !== activeIndex) setActive(index);
+  else queueSettle();
 }, { passive: true });
+
+scroller.addEventListener("scrollend", () => {
+  if (settleTimer) settle();
+});
 
 window.addEventListener("resize", () => {
   const index = activeIndex;
   sizeSlides();
-  if (index >= 0) scroller.scrollTop = index * scroller.clientHeight;
+  if (index >= 0) jumpTo(index);
+  syncPlayers(false);
   if (window.visualViewport && sheetOpen) {
     const inset = Math.max(0, window.innerHeight - visualViewport.height - visualViewport.offsetTop);
     sheet.style.paddingBottom = inset ? inset + "px" : "";
@@ -2031,8 +2257,11 @@ window.addEventListener("resize", () => {
 document.addEventListener("visibilitychange", () => {
   stopSpeed();
   if (activeSince) activeSince = Date.now();
-  syncAll();
+  if (document.hidden) saveSeen();
+  syncPlayers(true);
 });
+
+window.addEventListener("pagehide", saveSeen);
 
 let pointerStart = null;
 
@@ -2178,28 +2407,23 @@ document.addEventListener("keydown", (event) => {
 
 window.addEventListener("message", (event) => {
   if (!String(event.origin).includes("youtube.com")) return;
+  const player = players.find((item) => item.frame.contentWindow === event.source);
+  if (!player) return;
   let data = event.data;
   if (typeof data === "string") {
     try { data = JSON.parse(data); } catch { return; }
   }
   if (!data || typeof data !== "object") return;
-  const frame = [...scroller.querySelectorAll("iframe")].find((node) => node.contentWindow === event.source);
-  const slide = frame?.closest(".slide");
-  if (!slide) return;
-  const state = data.event === "onStateChange"
-    ? Number(data.info)
-    : (data.event === "infoDelivery" ? Number(data.info?.playerState) : NaN);
-  if (state === 1) {
-    slide.classList.add("is-playing");
-    commandFrame(frame, "unloadModule", ["captions"]);
-    if (slide.classList.contains("is-active") && !userPaused) slide.classList.remove("is-paused");
+  const info = data.info && typeof data.info === "object" ? data.info : null;
+  if (info && (data.event === "infoDelivery" || data.event === "initialDelivery")) {
+    const shown = info.videoData && info.videoData.video_id;
+    if (shown) player.shown = shown;
+    if (info.playerState != null) onPlayerState(player, Number(info.playerState));
+  } else if (data.event === "onStateChange") {
+    onPlayerState(player, Number(data.info));
+  } else if (data.event === "onError" && Number(data.info) !== 5) {
+    if (player.slide && playerCurrent(player)) dropSlide(player.slide);
   }
-  if (state === 0) {
-    if (slide.classList.contains("is-active")) activeEnded = true;
-    commandFrame(frame, "seekTo", [0, true]);
-    commandFrame(frame, "playVideo");
-  }
-  if (data.event === "onError" && Number(data.info) !== 5) dropSlide(slide);
 });
 
 window.addEventListener("beforeinstallprompt", (event) => {
@@ -2274,6 +2498,9 @@ window.addEventListener("pageshow", (event) => {
   ytStartAt = 0;
   ytDry = false;
   activeSince = 0;
+  watchingId = "";
+  feedDir = 1;
+  backSteps = 0;
   stopSpeed();
   feedReady = false;
   leaveStarter = false;

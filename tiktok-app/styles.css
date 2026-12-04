@@ -155,12 +155,11 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 .scroller.live { scroll-behavior: smooth; }
 
-.scroller.live .slide { scroll-snap-stop: normal; }
-
 .scroller::-webkit-scrollbar { display: none; }
 
 .slide {
   position: relative;
+  z-index: 2;
   scroll-snap-align: start;
   scroll-snap-stop: always;
   overflow: hidden;
@@ -168,6 +167,32 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 }
 
 .stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
+
+/* The video sits behind its slide; the slide turns see-through once it plays. */
+.slide.is-playing, .slide.is-playing .stage { background: transparent; }
+
+.player {
+  position: absolute;
+  z-index: 0;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  pointer-events: none;
+}
+
+.player iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  transform: scale(1.32);
+  transform-origin: center center;
+  pointer-events: none;
+}
 
 .stage::before {
   content: "";
@@ -181,7 +206,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   background: linear-gradient(#000 0 58%, transparent);
 }
 
-.poster, .stage iframe, .holder {
+.poster {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -196,16 +221,6 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 }
 
 .slide.is-playing .poster { opacity: 0; }
-
-.stage iframe {
-  z-index: 0;
-  opacity: 0;
-  transform: scale(1.32);
-  transform-origin: center center;
-  pointer-events: none;
-}
-
-.slide.is-playing .stage iframe { opacity: 1; }
 
 .hit {
   position: absolute;
