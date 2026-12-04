@@ -548,7 +548,8 @@ function assignPlayer(player, slide) {
     commandFrame(player.frame, "mute");
     commandFrame(player.frame, "setPlaybackRate", [1]);
     commandFrame(player.frame, "loadVideoById", [id, 0]);
-    player.timer = setTimeout(() => checkPlayer(player, id), 3000);
+    // Ask again soon if the player stays quiet; phones often need an explicit play.
+    player.timer = setTimeout(() => checkPlayer(player, id), 700);
   } else {
     bootPlayer(player);
   }
@@ -560,8 +561,17 @@ function checkPlayer(player, id) {
     // The running player never took the new video, so start a new one for it.
     reuseMisses += 1;
     bootPlayer(player);
-  } else if (!player.started) {
+    return;
+  }
+  if (!player.started) {
+    commandFrame(player.frame, "mute");
     commandFrame(player.frame, "playVideo");
+    player.timer = setTimeout(() => {
+      if (player.id === id && player.shown === id && !player.started) {
+        reuseMisses += 1;
+        bootPlayer(player);
+      }
+    }, 2200);
   }
 }
 
@@ -615,7 +625,6 @@ function applyPlayer(player, lead, settled) {
   if (slide === lead && live) {
     if (userPaused) return;
     commandFrame(frame, soundOn ? "unMute" : "mute");
-    if (!player.started) return;
     if (player.rewind) {
       player.rewind = false;
       commandFrame(frame, "seekTo", [0, true]);
@@ -636,6 +645,7 @@ function applyPlayer(player, lead, settled) {
     player.rewind = true;
   }
   if (player.started) commandFrame(frame, "pauseVideo");
+  else if (live && playerCurrent(player)) commandFrame(frame, "playVideo");
 }
 
 function syncPlayers(settled) {
@@ -650,6 +660,7 @@ function onPlayerState(player, state) {
   if (!slide || !playerCurrent(player)) return;
   const lead = slide === slideList[activeIndex];
   if (state === 1) {
+    clearTimeout(player.timer);
     const first = !player.started;
     player.started = true;
     if (first) {
@@ -663,6 +674,12 @@ function onPlayerState(player, state) {
       // Not on screen yet: hold it at its first frame so it starts at once later.
       commandFrame(player.frame, "pauseVideo");
     }
+    return;
+  }
+  if (state === 5 || state === -1) {
+    // Cued / idle: kick it so the next swipe already has a buffer.
+    if (!player.started && shouldPlay()) commandFrame(player.frame, "playVideo");
+    return;
   }
   if (state === 0 && lead) {
     activeEnded = true;
@@ -2236,7 +2253,6 @@ scroller.addEventListener("scroll", () => {
   if (!slideList.length) return;
   const index = indexFromScroll();
   if (index !== activeIndex) setActive(index);
-  else queueSettle();
 }, { passive: true });
 
 scroller.addEventListener("scrollend", () => {
