@@ -72,6 +72,7 @@ let reuseMisses = 0;
 let feedDir = 1;
 let backSteps = 0;
 let settleTimer = 0;
+let warmAt = 0;
 let watchingId = "";
 let seenTimer = 0;
 let activeIndex = -1;
@@ -574,12 +575,18 @@ function checkPlayer(player, id) {
   if (!player.started) {
     commandFrame(player.frame, "mute");
     commandFrame(player.frame, "playVideo");
+    // Nudge once more before giving up. Rebooting too eagerly made later
+    // swipes fall back to a cold iframe and feel slow again.
     player.timer = setTimeout(() => {
-      if (player.id === id && player.shown === id && !player.started) {
-        reuseMisses += 1;
-        bootPlayer(player);
-      }
-    }, 2200);
+      if (player.id !== id || player.shown !== id || player.started) return;
+      commandFrame(player.frame, "playVideo");
+      player.timer = setTimeout(() => {
+        if (player.id === id && player.shown === id && !player.started) {
+          reuseMisses += 1;
+          bootPlayer(player);
+        }
+      }, 2500);
+    }, 1200);
   }
 }
 
@@ -632,6 +639,12 @@ function applyPlayer(player, lead, settled) {
   const live = shouldPlay();
   if (slide === lead && live) {
     if (userPaused) return;
+    // Show the Short as soon as this slide is active. Waiting for YouTube's
+    // next "playing" event was leaving a blank second on every swipe.
+    if (player.started) {
+      slide.classList.add("is-playing");
+      slide.classList.remove("is-paused");
+    }
     commandFrame(frame, soundOn ? "unMute" : "mute");
     if (player.rewind) {
       player.rewind = false;
@@ -652,8 +665,31 @@ function applyPlayer(player, lead, settled) {
     slide.classList.remove("is-playing", "is-paused", "is-fast");
     player.rewind = true;
   }
+  // During a swipe, leave warmed neighbors running so they are already
+  // playing when the snap lands. Pause them again once scrolling settles.
+  if (!settled && live && player.started) return;
   if (player.started) commandFrame(frame, "pauseVideo");
   else if (live && playerCurrent(player)) commandFrame(frame, "playVideo");
+}
+
+// Start the Shorts on either side as soon as the finger moves, so the next
+// one is already running under its poster by the time the snap finishes.
+function warmNeighbors() {
+  if (!shouldPlay() || userPaused) return;
+  const now = performance.now();
+  if (now - warmAt < 90) return;
+  warmAt = now;
+  for (const step of [1, -1, 2]) {
+    const slide = slideList[activeIndex + step];
+    const player = slide && playerFor(slide);
+    if (!player?.booted) continue;
+    commandFrame(player.frame, "mute");
+    if (player.rewind) {
+      player.rewind = false;
+      commandFrame(player.frame, "seekTo", [0, true]);
+    }
+    commandFrame(player.frame, "playVideo");
+  }
 }
 
 function syncPlayers(settled) {
@@ -671,6 +707,7 @@ function onPlayerState(player, state) {
     clearTimeout(player.timer);
     const first = !player.started;
     player.started = true;
+    if (reuseMisses > 0) reuseMisses -= 1;
     if (first) {
       commandFrame(player.frame, "unloadModule", ["captions"]);
       placePlayers();
@@ -769,7 +806,14 @@ function setActive(index, now) {
     }
     userPaused = false;
     activeIndex = index;
-    slideList[index].classList.add("is-active");
+    const slide = slideList[index];
+    slide.classList.add("is-active");
+    fillPlayers();
+    const player = playerFor(slide);
+    if (player?.started && shouldPlay() && !userPaused) {
+      slide.classList.add("is-playing");
+      slide.classList.remove("is-paused");
+    }
     syncPlayers(false);
   }
   if (now) settle();
@@ -903,6 +947,7 @@ function go(delta) {
   const count = slideCount();
   if (!count) return;
   const index = Math.max(0, Math.min(count - 1, activeIndex + delta));
+  warmNeighbors();
   scroller.scrollTo({ top: index * scroller.clientHeight, behavior: "smooth" });
 }
 
@@ -2284,6 +2329,7 @@ function indexFromScroll() {
 
 scroller.addEventListener("scroll", () => {
   if (!slideList.length) return;
+  warmNeighbors();
   const index = indexFromScroll();
   if (index !== activeIndex) setActive(index);
 }, { passive: true });
@@ -2318,6 +2364,7 @@ scroller.addEventListener("pointerdown", (event) => {
   if (event.button || !event.target.closest("[data-action='hit']")) return;
   pointerStart = { x: event.clientX, y: event.clientY };
   stopSpeed();
+  warmNeighbors();
   speedTimer = setTimeout(startSpeed, 420);
 });
 
