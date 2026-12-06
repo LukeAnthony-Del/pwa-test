@@ -46,9 +46,12 @@ const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-.4
 const COMMENT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 4.2a7.3 7.3 0 0 0-6.4 10.8l-1.2 3a.7.7 0 0 0 .9.9l3-1.2A7.3 7.3 0 1 0 12 4.2zM8.5 11.1a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3zm3.5 0a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3zm3.5 0a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3z"/></svg>';
 const BOOK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 4.2h9.6a1 1 0 0 1 1 1V20l-5.8-3.2L6.2 20V5.2a1 1 0 0 1 1-1z" fill="currentColor"/></svg>';
 const BOOK_ON = BOOK;
-const SHARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.4 4.7c.5-.4 1.3-.1 1.3.6v2.2c2.4.2 5.8 1.6 6.2 5.5.1.8-.8 1.2-1.3.6-1.3-1.5-3.2-2.3-4.9-2.5v2.3c0 .7-.8 1-1.3.6L7.6 11a.85.85 0 0 1 0-1.3l5.8-5z"/></svg>';
+const SHARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(-1,1) translate(-24,0)"><path fill="currentColor" d="M13.4 4.7c.5-.4 1.3-.1 1.3.6v2.2c2.4.2 5.8 1.6 6.2 5.5.1.8-.8 1.2-1.3.6-1.3-1.5-3.2-2.3-4.9-2.5v2.3c0 .7-.8 1-1.3.6L7.6 11a.85.85 0 0 1 0-1.3l5.8-5z"/></g></svg>';
 const NOTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 6.2v9.2a3.1 3.1 0 1 1-1.6-2.7V8.2l8.4-1.7v7.1a3.1 3.1 0 1 1-1.6-2.7V5.1L9 6.2z"/></svg>';
 const FAST = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.5 6.3v11.4a.6.6 0 0 0 .95.5l7.05-5.2v4.7a.6.6 0 0 0 .95.5l7.8-5.7a.6.6 0 0 0 0-1l-7.8-5.7a.6.6 0 0 0-.95.5V11L4.45 5.8a.6.6 0 0 0-.95.5z"/></svg>';
+const GATE_FRIENDS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.1" r="2.5" fill="currentColor"/><circle cx="16.1" cy="9.1" r="2" fill="currentColor"/><path d="M3.8 18.8c.7-2.8 2.8-4.2 5.2-4.2s4.5 1.4 5.2 4.2H3.8zm9.2-4.2c1.2-.5 2.5-.5 3.6 0 1.5.6 2.5 2 3 3.8h-4.2c-.4-1.1-1.1-2-2.4-3.8z" fill="currentColor"/></svg>';
+const GATE_INBOX = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M6 5.6h12a2 2 0 0 1 2 2v6.6a2 2 0 0 1-2 2h-4.4L9.4 19.6v-3.4H6a2 2 0 0 1-2-2V7.6a2 2 0 0 1 2-2zm2.1 4.6h7.8v1.7H8.1v-1.7z"/></svg>';
+const GATE_PROFILE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.1" fill="currentColor"/><path d="M5.4 19.2c.9-3 3.2-4.6 6.6-4.6s5.7 1.6 6.6 4.6H5.4z" fill="currentColor"/></svg>';
 
 const app = document.querySelector("#app");
 const scroller = document.querySelector("#scroller");
@@ -56,6 +59,11 @@ const sheet = document.querySelector("#sheet");
 const backdrop = document.querySelector("#backdrop");
 const searchLayer = document.querySelector("#search");
 const inboxDot = document.querySelector("#inbox-dot");
+const menuPanel = document.querySelector("#menu");
+const menuBackdrop = document.querySelector("#menu-backdrop");
+const loginErr = document.querySelector("#login-err");
+let loginErrTimer = 0;
+let menuOpen = false;
 
 const slideList = scroller.getElementsByClassName("slide");
 const players = [];
@@ -1151,32 +1159,57 @@ async function openCreator(handle) {
 }
 
 function openSignIn(kind) {
-  const gates = {
-    friends: ["Sign in to see friends", "Sign in to find people you know and watch their videos."],
-    inbox: ["Sign in to your inbox", "Sign in to see messages and notifications."],
-    profile: ["Sign in to your profile", "Sign in to edit your profile and see the videos you like."],
-    create: ["Sign in to upload", "Sign in to upload a video and share it."],
-  };
-  const [heading, body] = gates[kind] || gates.create;
-  openSheet(`<div class="grab"></div>
-    <div class="login">
-      <h2>${escapeHtml(heading)}</h2>
-      <p>${escapeHtml(body)}</p>
-      <button class="signup" type="button" data-action="signin-method">Use phone / email / username</button>
-      <button class="login-alt" type="button" data-action="signin-method">Continue with Apple</button>
-      <button class="login-alt" type="button" data-action="signin-method">Continue with Google</button>
-    </div>`);
+  showLoginError();
 }
 
 function gateHtml(kind) {
-  const titles = { friends: "Friends", inbox: "Inbox", profile: "Profile" };
-  const lines = {
-    friends: ["Sign in to see friends", "Sign in to find people you know and watch their videos."],
-    inbox: ["Sign in to your inbox", "Sign in to see messages and notifications."],
-    profile: ["Sign in to your profile", "Sign in to edit your profile and see the videos you like."],
-  };
-  const [heading, body] = lines[kind];
-  return `<div class="gate"><h1>${titles[kind]}</h1><div class="gate-center"><h2>${heading}</h2><p>${body}</p><button class="signup" type="button" data-action="signin" data-kind="${kind}">Sign up</button><p class="gate-alt">Already have an account? <button type="button" data-action="signin" data-kind="${kind}">Log in</button></p></div></div>`;
+  const icons = { friends: GATE_FRIENDS, inbox: GATE_INBOX, profile: GATE_PROFILE };
+  return `<div class="gate"><div class="gate-center"><span class="gate-ico">${icons[kind] || GATE_PROFILE}</span><p class="gate-login-copy">Login into TikTok</p><button class="signup" type="button" data-action="fake-login">Log in</button></div></div>`;
+}
+
+function openMenu() {
+  menuOpen = true;
+  menuPanel.hidden = false;
+  menuBackdrop.hidden = false;
+  requestAnimationFrame(() => menuPanel.classList.add("open"));
+}
+
+function closeMenu() {
+  if (!menuOpen) return;
+  menuOpen = false;
+  menuPanel.classList.remove("open");
+  menuBackdrop.hidden = true;
+  setTimeout(() => {
+    if (!menuOpen) menuPanel.hidden = true;
+  }, 220);
+}
+
+function showLoginError() {
+  closeMenu();
+  closeSheet();
+  loginErr.hidden = false;
+  clearTimeout(loginErrTimer);
+  loginErrTimer = setTimeout(() => {
+    loginErr.hidden = true;
+  }, 1000);
+}
+
+async function refreshStarter() {
+  await loadYt();
+  if (!yt || unlocked) return;
+  const pool = yt.start.filter((id) => ytRow(id) && !badIds.has(id));
+  if (pool.length < 2) return;
+  let pick = pool[Math.floor(Math.random() * pool.length)];
+  // Avoid showing the same Short twice in a row when possible.
+  if (pick === STARTER.id && pool.length > 1) {
+    pick = pool[(pool.indexOf(pick) + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length];
+  }
+  const video = ytVideo(pick);
+  if (!video) return;
+  knownVideos.delete(STARTER.id);
+  Object.assign(STARTER, video, hashStats(video.id));
+  knownVideos.set(STARTER.id, STARTER);
+  if (!unlocked && feedMode === "foryou" && screen === "feed") renderFeed(false);
 }
 
 function parseId(input) {
@@ -2340,9 +2373,23 @@ app.addEventListener("click", (event) => {
     }
     showScreen(target.dataset.screen);
   } else if (action === "search") {
-    openSearch();
+    /* Search is intentionally disabled. */
   } else if (action === "close-search") {
     closeSearch();
+  } else if (action === "menu") {
+    openMenu();
+  } else if (action === "close-menu") {
+    closeMenu();
+  } else if (action === "menu-foryou") {
+    closeMenu();
+    showScreen("feed");
+    setFeedMode("foryou");
+  } else if (action === "menu-login") {
+    /* Drawer login is intentionally a no-op. */
+  } else if (action === "noop") {
+    /* Static menu links do nothing. */
+  } else if (action === "fake-login") {
+    showLoginError();
   } else if (action === "like" && id) {
     toggleLike(id, false);
   } else if (action === "comment" && id) {
@@ -2371,9 +2418,9 @@ app.addEventListener("click", (event) => {
     if (holdFired) return;
     openSignIn("create");
   } else if (action === "signin") {
-    openSignIn(target.dataset.kind || "profile");
+    showLoginError();
   } else if (action === "signin-method") {
-    toast("That sign-in isn't available in this app");
+    showLoginError();
   } else if (action === "add-query") {
     addShort(searchLayer.querySelector("input")?.value || "");
   } else if (action === "suggest") {
@@ -2536,4 +2583,4 @@ paintInboxDot();
 renderFeed(false);
 paintScreens();
 paintInstall();
-setTimeout(loadYt, 1200);
+refreshStarter();

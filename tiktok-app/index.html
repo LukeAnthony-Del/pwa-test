@@ -20,11 +20,14 @@
     <div id="app">
       <section id="feed" class="screen on">
         <header class="topbar">
+          <button type="button" class="menu-btn" data-action="menu" aria-label="Menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 7.2h16v1.8H4V7.2zm0 4h16v1.8H4v-1.8zm0 4h16v1.8H4v-1.8z"/></svg>
+          </button>
           <div class="top-tabs">
-            <button type="button" class="on" data-action="mode" data-mode="foryou">For You</button>
-            <button type="button" data-action="mode" data-mode="following">Following</button>
-            <button type="button" data-action="mode" data-mode="community">Community</button>
             <button type="button" data-action="mode" data-mode="stem">STEM</button>
+            <button type="button" data-action="mode" data-mode="community">Community</button>
+            <button type="button" data-action="mode" data-mode="following">Following</button>
+            <button type="button" class="on" data-action="mode" data-mode="foryou">For You</button>
           </div>
           <button type="button" class="search-btn" data-action="search" aria-label="Search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.6 3.6a6.8 6.8 0 1 0 4.3 12l4.1 4.1a1.15 1.15 0 0 0 1.6-1.6l-4.1-4.1a6.8 6.8 0 0 0-5.9-10.4zm0 2.3a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>
@@ -73,6 +76,53 @@
         </button>
       </nav>
       <button type="button" id="install-hold" class="install-hold" data-action="install" hidden>Install app</button>
+
+
+      <div id="menu-backdrop" class="menu-backdrop" data-action="close-menu" hidden></div>
+      <aside id="menu" class="menu" hidden>
+        <div class="menu-head">
+          <button type="button" class="menu-btn dark" data-action="close-menu" aria-label="Close menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 7.2h16v1.8H4V7.2zm0 4h16v1.8H4v-1.8zm0 4h16v1.8H4v-1.8z"/></svg>
+          </button>
+          <div class="tt-mark" aria-label="TikTok">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><path fill="#25F4EE" d="M19.4 8.2c1.2 1 2.7 1.7 4.4 1.8v3.1c-1.6 0-3.1-.4-4.4-1.2v6.6c0 3.7-3 6.7-6.7 6.7S6 22.2 6 18.5s3-6.7 6.7-6.7c.3 0 .7 0 1 .1v3.3c-.3-.1-.7-.2-1-.2-1.9 0-3.4 1.5-3.4 3.5s1.5 3.5 3.4 3.5 3.4-1.5 3.4-3.5V3h3.3c0 1.9.7 3.6 1.9 5.2z"/><path fill="#FE2C55" d="M18.1 6.9c1.2 1 2.7 1.7 4.4 1.8V5.6c-1.5-.2-2.9-.9-4-1.9v3.2z"/><path fill="#000" d="M17.4 8.2c1.2 1 2.7 1.7 4.4 1.8v3.1c-1.6 0-3.1-.4-4.4-1.2v6.6c0 3.7-3 6.7-6.7 6.7S4 22.2 4 18.5s3-6.7 6.7-6.7c.3 0 .7 0 1 .1v3.3c-.3-.1-.7-.2-1-.2-1.9 0-3.4 1.5-3.4 3.5s1.5 3.5 3.4 3.5 3.4-1.5 3.4-3.5V3h3.3c0 1.9.7 3.6 1.9 5.2z"/></svg>
+            <span>TikTok</span>
+          </div>
+        </div>
+        <div class="menu-body">
+          <button type="button" class="menu-foryou" data-action="menu-foryou">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 10.8 12 3.6l8.4 7.2V20a1 1 0 0 1-1 1h-4.8v-6H9.4V21H4.6a1 1 0 0 1-1-1v-9.2z" fill="currentColor"/></svg>
+            <span>For You</span>
+          </button>
+          <button type="button" class="menu-login" data-action="menu-login">Log in</button>
+          <hr class="menu-rule" />
+          <p class="menu-sec">Company</p>
+          <button type="button" data-action="noop">About</button>
+          <button type="button" data-action="noop">Newsroom</button>
+          <button type="button" data-action="noop">Contact</button>
+          <button type="button" data-action="noop">Careers</button>
+          <p class="menu-sec">Program</p>
+          <button type="button" data-action="noop">TikTok for Good</button>
+          <button type="button" data-action="noop">Advertise</button>
+          <button type="button" data-action="noop">Sell on TikTok Shop</button>
+          <button type="button" data-action="noop">TikTok LIVE Creator Networks</button>
+          <button type="button" data-action="noop">Developers</button>
+          <button type="button" data-action="noop">Transparency</button>
+          <button type="button" data-action="noop">TikTok Embeds</button>
+          <button type="button" data-action="noop">TikTok LIVE</button>
+        </div>
+        <div class="menu-foot">
+          <p>© TikTok 2026</p>
+          <button type="button" class="menu-lang" data-action="noop">English <span aria-hidden="true">▾</span></button>
+        </div>
+      </aside>
+      <div id="login-err" class="login-err" hidden>
+        <div class="login-err-card">
+          <div class="login-spin" aria-hidden="true"></div>
+          <h3>Couldn't Log in at this time</h3>
+          <p>Please try again later</p>
+        </div>
+      </div>
 
       <div id="backdrop" class="backdrop" data-action="close" hidden></div>
       <div id="sheet" class="sheet" hidden></div>

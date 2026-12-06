@@ -1,4 +1,4 @@
-const CACHE = "tiktok-app-v14";
+const CACHE = "tiktok-app-v15";
 const ASSETS = [
   "./",
   "index.html",
