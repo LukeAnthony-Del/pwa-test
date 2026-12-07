@@ -1112,10 +1112,25 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   background: #fff;
 }
 
+.menu-copy {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .menu-foot p {
   margin: 0;
   color: rgba(22, 24, 35, .5);
   font-size: 12px;
+}
+
+.menu-ver {
+  color: rgba(22, 24, 35, .35);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  flex: 0 0 auto;
 }
 
 .menu-lang {
