@@ -2082,21 +2082,28 @@ function pumpLive() {
   if (needBank && bank.length < BANK_LOW && !refilling && Date.now() >= refillAfter) refillBank();
 }
 
-async function startUnlimited() {
-  const inPlace = feedMode === "foryou" && Boolean(scroller.querySelector(".slide"));
+async function startUnlimited(opts = {}) {
+  const fresh = !!opts.fresh;
+  const inPlace = !fresh && feedMode === "foryou" && Boolean(scroller.querySelector(".slide"));
   unlocked = true;
   feedMode = "foryou";
+  snapLock = false;
   scroller.classList.add("live");
   seedFeed();
   await Promise.all([loadYt(), loadPool()]);
   if (!yt) takePool(10).forEach(bankVideo);
   if (searchOpen) closeSearch();
   if (!inPlace) {
+    live.splice(0);
     live.push(...drawFeed(FEED_AHEAD));
     renderFeed(false);
+    leaveStarter = false;
+  } else {
+    leaveStarter = activeId() === STARTER.id;
   }
-  leaveStarter = inPlace && activeId() === STARTER.id;
   showScreen("feed");
+  jumpTo(Math.max(activeIndex, 0));
+  settle();
 }
 
 async function fetchFollowBatch(want) {
@@ -2325,7 +2332,11 @@ async function finishUnlockSlide() {
   }
   setOpenFeed(true);
   closeUnlockGate();
-  if (!unlocked) await startUnlimited();
+  if (!unlocked) await startUnlimited({ fresh: true });
+  else {
+    jumpTo(Math.max(activeIndex, 0));
+    settle();
+  }
   toast("Feed unlocked");
 }
 
@@ -2532,36 +2543,31 @@ function indexFromScroll() {
   return Math.max(0, Math.min(slideCount() - 1, Math.round(scroller.scrollTop / height)));
 }
 
+function snapFeed() {
+  if (!slideList.length || snapLock) return;
+  const height = scroller.clientHeight || 1;
+  if (height < 1) return;
+  const target = Math.max(0, Math.min(slideList.length - 1, Math.round(scroller.scrollTop / height)));
+  const top = target * height;
+  if (Math.abs(scroller.scrollTop - top) > 2) {
+    snapLock = true;
+    jumpTo(target);
+    requestAnimationFrame(() => { snapLock = false; });
+  }
+  if (target !== activeIndex) setActive(target, true);
+  else settle();
+}
+
 scroller.addEventListener("scroll", () => {
   if (!slideList.length || snapLock) return;
   warmNeighbors();
-  const height = scroller.clientHeight || 1;
-  const pos = scroller.scrollTop;
-  const base = Math.max(activeIndex, 0) * height;
-  const delta = pos - base;
-  // Jump as soon as the drag crosses a small threshold so the feed feels
-  // as snappy as the real app instead of waiting for a slow snap settle.
-  if (activeIndex >= 0 && delta > height * 0.1 && activeIndex < slideList.length - 1) {
-    snapLock = true;
-    jumpTo(activeIndex + 1);
-    setActive(activeIndex + 1, true);
-    requestAnimationFrame(() => { snapLock = false; });
-    return;
-  }
-  if (activeIndex > 0 && delta < -height * 0.1) {
-    snapLock = true;
-    jumpTo(activeIndex - 1);
-    setActive(activeIndex - 1, true);
-    requestAnimationFrame(() => { snapLock = false; });
-    return;
-  }
+  // During the drag only update which Short is active. Forcing jumpTo here
+  // fought the browser snap and made the unlocked feed feel glitchy.
   const index = indexFromScroll();
   if (index !== activeIndex) setActive(index);
 }, { passive: true });
 
-scroller.addEventListener("scrollend", () => {
-  if (settleTimer) settle();
-});
+scroller.addEventListener("scrollend", snapFeed);
 
 window.addEventListener("resize", () => {
   const index = activeIndex;
@@ -2615,6 +2621,7 @@ app.addEventListener("pointerdown", () => {
 
 app.addEventListener("pointerup", (event) => {
   const wasFast = stopSpeed();
+  if (pointerStart) snapFeed();
   if (!pointerStart || wasFast || !event.target.closest("[data-action='hit']")) {
     pointerStart = null;
     return;
@@ -2885,7 +2892,7 @@ window.addEventListener("pageshow", (event) => {
   renderFeed(false);
   paintInstall();
   try { openFeed = localStorage.getItem("tt-open-feed") === "1"; } catch {}
-  if (openFeed) startUnlimited().catch(() => {});
+  if (openFeed) startUnlimited({ fresh: true }).catch(() => {});
 });
 
 paintInboxDot();
@@ -2894,5 +2901,5 @@ paintScreens();
 paintInstall();
 refreshStarter();
 if (openFeed) {
-  startUnlimited().catch(() => {});
+  startUnlimited({ fresh: true }).catch(() => {});
 }
