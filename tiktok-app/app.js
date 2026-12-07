@@ -71,7 +71,24 @@ const GATE_PROFILE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12
 
 const app = document.querySelector("#app");
 const scroller = document.querySelector("#scroller");
-const playersLayer = document.querySelector("#players");
+let playersLayer = document.querySelector("#players");
+
+function ensurePlayersLayer() {
+  if (playersLayer && playersLayer.isConnected) return playersLayer;
+  const feed = document.querySelector("#feed") || app;
+  let layer = document.querySelector("#players");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.id = "players";
+    layer.className = "players-layer";
+    layer.setAttribute("aria-hidden", "true");
+  }
+  // Keep it behind the scroller even if an old cached page was missing it.
+  if (scroller && scroller.parentNode) scroller.parentNode.insertBefore(layer, scroller);
+  else feed.appendChild(layer);
+  playersLayer = layer;
+  return playersLayer;
+}
 const sheet = document.querySelector("#sheet");
 const backdrop = document.querySelector("#backdrop");
 const searchLayer = document.querySelector("#search");
@@ -561,7 +578,7 @@ function bootPlayer(player) {
   const url = frameSrc(player.id, true);
   if (!player.box.isConnected) {
     player.frame.src = url;
-    playersLayer.appendChild(player.box);
+    ensurePlayersLayer().appendChild(player.box);
     return;
   }
   try {
@@ -2404,10 +2421,19 @@ async function unlockFromHold() {
       toast("Fingerprint didn't unlock the feed");
       return;
     }
-    toast("Feed unlocked");
-    await startUnlimited();
   } catch {
     toast("Fingerprint didn't unlock the feed");
+    fingerBusy = false;
+    return;
+  }
+  try {
+    ensurePlayersLayer();
+    await startUnlimited({ fresh: true });
+    toast("Feed unlocked");
+  } catch (err) {
+    unlocked = false;
+    console.error(err);
+    toast("Couldn't start the feed");
   } finally {
     fingerBusy = false;
   }
@@ -2878,11 +2904,12 @@ window.addEventListener("pageshow", (event) => {
   if (openFeed) startUnlimited({ fresh: true }).catch(() => {});
 });
 
+ensurePlayersLayer();
 paintInboxDot();
 renderFeed(false);
 paintScreens();
 paintInstall();
 refreshStarter();
 if (openFeed) {
-  startUnlimited({ fresh: true }).catch(() => {});
+  startUnlimited({ fresh: true }).catch((err) => console.error(err));
 }
