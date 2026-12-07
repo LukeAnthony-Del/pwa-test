@@ -114,6 +114,9 @@ let backSteps = 0;
 let settleTimer = 0;
 let warmAt = 0;
 let snapLock = false;
+let swipeOrigin = 0;
+let swipeActive = false;
+let swipeLockUntil = 0;
 let watchingId = "";
 let seenTimer = 0;
 let activeIndex = -1;
@@ -1027,8 +1030,10 @@ function togglePause() {
 function go(delta) {
   const count = slideCount();
   if (!count) return;
-  const index = Math.max(0, Math.min(count - 1, activeIndex + delta));
+  const step = delta < 0 ? -1 : 1;
+  const index = Math.max(0, Math.min(count - 1, Math.max(0, activeIndex) + step));
   if (index === activeIndex) return;
+  swipeActive = false;
   warmNeighbors();
   jumpTo(index);
   setActive(index, true);
@@ -2589,17 +2594,79 @@ function indexFromScroll() {
   return Math.max(0, Math.min(slideCount() - 1, Math.round(scroller.scrollTop / height)));
 }
 
+function slideHeight() {
+  return scroller.clientHeight || 1;
+}
+
+function beginSwipe() {
+  if (!slideList.length) return;
+  swipeOrigin = Math.max(0, activeIndex < 0 ? 0 : activeIndex);
+  swipeActive = true;
+}
+
+function clampSwipeScroll() {
+  if (!swipeActive || !slideList.length || snapLock) return;
+  const height = slideHeight();
+  const min = Math.max(0, swipeOrigin - 1) * height;
+  const max = Math.min(slideList.length - 1, swipeOrigin + 1) * height;
+  if (scroller.scrollTop < min - 0.5) {
+    snapLock = true;
+    scroller.scrollTop = min;
+    requestAnimationFrame(() => { snapLock = false; });
+  } else if (scroller.scrollTop > max + 0.5) {
+    snapLock = true;
+    scroller.scrollTop = max;
+    requestAnimationFrame(() => { snapLock = false; });
+  }
+}
+
+function finishSwipe() {
+  if (!slideList.length) {
+    swipeActive = false;
+    return;
+  }
+  const height = slideHeight();
+  const origin = swipeActive ? swipeOrigin : Math.max(0, activeIndex);
+  swipeActive = false;
+  const pos = scroller.scrollTop / height;
+  let target = origin;
+  // Small drag commits so it feels snappy, but never more than one Short away.
+  if (pos >= origin + 0.16) target = origin + 1;
+  else if (pos <= origin - 0.16) target = origin - 1;
+  target = Math.max(0, Math.min(slideList.length - 1, target));
+  target = Math.max(origin - 1, Math.min(origin + 1, target));
+  swipeLockUntil = performance.now() + 320;
+  snapLock = true;
+  jumpTo(target);
+  setActive(target, true);
+  requestAnimationFrame(() => { snapLock = false; });
+}
+
 scroller.addEventListener("scroll", () => {
   if (!slideList.length || snapLock) return;
-  const index = indexFromScroll();
+  // Kill leftover fling momentum so a big swipe cannot skip past one Short.
+  if (performance.now() < swipeLockUntil) {
+    const stuck = Math.max(0, activeIndex);
+    const top = stuck * slideHeight();
+    if (Math.abs(scroller.scrollTop - top) > 1) {
+      snapLock = true;
+      scroller.scrollTop = top;
+      requestAnimationFrame(() => { snapLock = false; });
+    }
+    return;
+  }
+  if (!swipeActive) beginSwipe();
+  clampSwipeScroll();
+  const height = slideHeight();
+  const raw = scroller.scrollTop / height;
+  // While dragging, only the current / next / previous Short can become active.
+  let index = Math.round(raw);
+  index = Math.max(swipeOrigin - 1, Math.min(swipeOrigin + 1, index));
+  index = Math.max(0, Math.min(slideList.length - 1, index));
   if (index !== activeIndex) setActive(index);
 }, { passive: true });
 
-scroller.addEventListener("scrollend", () => {
-  const index = indexFromScroll();
-  if (index !== activeIndex) setActive(index, true);
-  else settle();
-});
+scroller.addEventListener("scrollend", finishSwipe);
 
 window.addEventListener("resize", () => {
   const index = activeIndex;
@@ -2624,7 +2691,9 @@ window.addEventListener("pagehide", saveSeen);
 let pointerStart = null;
 
 scroller.addEventListener("pointerdown", (event) => {
-  if (event.button || !event.target.closest("[data-action='hit']")) return;
+  if (event.button) return;
+  beginSwipe();
+  if (!event.target.closest("[data-action='hit']")) return;
   pointerStart = { x: event.clientX, y: event.clientY };
   stopSpeed();
   speedTimer = setTimeout(startSpeed, 420);
@@ -2652,6 +2721,7 @@ app.addEventListener("pointerdown", () => {
 
 app.addEventListener("pointerup", (event) => {
   const wasFast = stopSpeed();
+  if (swipeActive) finishSwipe();
   if (!pointerStart || wasFast || !event.target.closest("[data-action='hit']")) {
     pointerStart = null;
     return;
@@ -2666,6 +2736,7 @@ app.addEventListener("pointerup", (event) => {
 app.addEventListener("pointercancel", () => {
   stopSpeed();
   pointerStart = null;
+  if (swipeActive) finishSwipe();
 });
 window.addEventListener("pointerup", stopSpeed);
 window.addEventListener("blur", stopSpeed);

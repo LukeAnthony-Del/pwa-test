@@ -204,7 +204,6 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   scrollbar-width: none;
   overscroll-behavior: none;
   touch-action: pan-y;
-  -webkit-overflow-scrolling: touch;
   overflow-anchor: none;
   background: #000;
 }
