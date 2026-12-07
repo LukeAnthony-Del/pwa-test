@@ -55,7 +55,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   align-items: flex-start;
   padding: calc(env(safe-area-inset-top) + 6px) 40px 0 40px;
   pointer-events: none;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, .45), transparent);
+  background: none;
 }
 
 .menu-btn {
@@ -177,7 +177,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   -webkit-overflow-scrolling: touch;
 }
 
-.scroller.live { scroll-behavior: smooth; }
+.scroller.live { scroll-behavior: auto; }
 
 .scroller::-webkit-scrollbar { display: none; }
 
@@ -216,18 +216,6 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   transform: scale(1.32);
   transform-origin: center center;
   pointer-events: none;
-}
-
-.stage::before {
-  content: "";
-  position: absolute;
-  z-index: 2;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 120px;
-  pointer-events: none;
-  background: linear-gradient(#000 0 58%, transparent);
 }
 
 .poster {
@@ -315,6 +303,22 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .marquee { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .marquee span { display: block; overflow: hidden; text-overflow: ellipsis; }
+
+.progress {
+  margin-top: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, .22);
+  overflow: hidden;
+}
+
+.progress > i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: #fff;
+  border-radius: 1px;
+}
 
 .rail {
   position: absolute;
@@ -482,7 +486,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   align-items: end;
   justify-items: center;
   padding: 10px 2px calc(env(safe-area-inset-bottom) + 4px);
-  background: linear-gradient(to top, rgba(0, 0, 0, .94) 20%, rgba(0, 0, 0, .55) 62%, transparent);
+  background: #000;
 }
 
 .dock > button {

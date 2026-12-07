@@ -368,6 +368,7 @@ function slideHtml(video) {
       <button class="handle" type="button" data-action="creator" data-handle="${escapeHtml(video.handle)}">@${escapeHtml(video.handle)}</button>
       <p class="caption" data-action="caption">${captionHtml(video.caption)}</p>
       <div class="sound">${NOTE}<div class="marquee"><span>${escapeHtml(sound)}</span></div></div>
+      <div class="progress" aria-hidden="true"><i></i></div>
     </div>
     <div class="rail">
       <div class="avatar-wrap${followed ? " followed" : ""}">
@@ -502,6 +503,8 @@ function makePlayer() {
     rewind: false,
     askedAt: 0,
     timer: 0,
+    time: 0,
+    duration: 0,
   };
   frame.addEventListener("load", () => {
     if (!player.id) return;
@@ -674,6 +677,16 @@ function applyPlayer(player, lead, settled) {
 
 // Start the Shorts on either side as soon as the finger moves, so the next
 // one is already running under its poster by the time the snap finishes.
+function paintProgress(player) {
+  const slide = player?.slide;
+  if (!slide || slide !== slideList[activeIndex]) return;
+  const bar = slide.querySelector(".progress > i");
+  if (!bar) return;
+  const duration = player.duration || 0;
+  const pct = duration > 0 ? Math.max(0, Math.min(100, (player.time / duration) * 100)) : 0;
+  bar.style.width = pct.toFixed(2) + "%";
+}
+
 function warmNeighbors() {
   if (!shouldPlay() || userPaused) return;
   const now = performance.now();
@@ -814,6 +827,7 @@ function setActive(index, now) {
       slide.classList.add("is-playing");
       slide.classList.remove("is-paused");
     }
+    if (player) paintProgress(player);
     syncPlayers(false);
   }
   if (now) settle();
@@ -947,8 +961,10 @@ function go(delta) {
   const count = slideCount();
   if (!count) return;
   const index = Math.max(0, Math.min(count - 1, activeIndex + delta));
+  if (index === activeIndex) return;
   warmNeighbors();
-  scroller.scrollTo({ top: index * scroller.clientHeight, behavior: "smooth" });
+  jumpTo(index);
+  setActive(index, true);
 }
 
 function paintSlide(id) {
@@ -2415,7 +2431,8 @@ app.addEventListener("click", (event) => {
     if (target.dataset.screen === "profile" && holdFired) return;
     closeSearch();
     if (target.dataset.screen === "feed" && screen === "feed") {
-      scroller.scrollTo({ top: 0, behavior: "smooth" });
+      jumpTo(0);
+      setActive(0, true);
       return;
     }
     showScreen(target.dataset.screen);
@@ -2439,12 +2456,12 @@ app.addEventListener("click", (event) => {
     showLoginError();
   } else if (action === "like" && id) {
     toggleLike(id, false);
-  } else if (action === "comment" && id) {
-    openComments(id);
+  } else if (action === "comment") {
+    /* Comments are intentionally disabled. */
   } else if (action === "save" && id) {
     toggleSave(id);
-  } else if (action === "share" && id) {
-    openShare(id);
+  } else if (action === "share") {
+    /* Share is intentionally disabled. */
   } else if (action === "follow") {
     toggleFollow(target.dataset.handle);
     if (sheetOpen && commentFor == null) openCreator(target.dataset.handle);
@@ -2528,7 +2545,11 @@ window.addEventListener("message", (event) => {
   if (info && (data.event === "infoDelivery" || data.event === "initialDelivery")) {
     const shown = info.videoData && info.videoData.video_id;
     if (shown) player.shown = shown;
+    if (info.currentTime != null) player.time = Number(info.currentTime) || 0;
+    const duration = info.duration ?? info.videoData?.durationSeconds ?? info.videoData?.lengthSeconds;
+    if (duration != null && Number(duration) > 0) player.duration = Number(duration);
     if (info.playerState != null) onPlayerState(player, Number(info.playerState));
+    paintProgress(player);
   } else if (data.event === "onStateChange") {
     onPlayerState(player, Number(data.info));
   } else if (data.event === "onError" && Number(data.info) !== 5) {
