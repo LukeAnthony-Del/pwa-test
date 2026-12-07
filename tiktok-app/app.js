@@ -728,9 +728,12 @@ function applyPlayer(player, lead, settled) {
     slide.classList.remove("is-playing", "is-paused", "is-fast");
     player.rewind = true;
   }
-  // During a swipe, leave warmed neighbors running so they are already
-  // playing when the snap lands. Pause them again once scrolling settles.
-  if (!settled && live && player.started) return;
+  // During a swipe leave neighbors running so they are already playing when
+  // the snap lands. After settle, warmNeighbors will keep them primed.
+  if (!settled && live) {
+    if (!player.started && playerCurrent(player)) commandFrame(frame, "playVideo");
+    return;
+  }
   if (player.started) commandFrame(frame, "pauseVideo");
   else if (live && playerCurrent(player)) commandFrame(frame, "playVideo");
 }
@@ -886,12 +889,14 @@ function setActive(index, now) {
     const slide = slideList[index];
     slide.classList.add("is-active");
     const player = playerFor(slide);
-    // Reveal this slide's own in-slide player as soon as it is ready so the
-    // video travels with the swipe instead of sitting still behind the feed.
-    if (player?.started && shouldPlay() && !userPaused) {
-      slide.classList.add("is-playing");
-      slide.classList.remove("is-paused");
+    if (player && shouldPlay() && !userPaused) {
       player.box.classList.add("is-lead");
+      if (player.started) {
+        slide.classList.add("is-playing");
+        slide.classList.remove("is-paused");
+      }
+      commandFrame(player.frame, soundOn ? "unMute" : "mute");
+      commandFrame(player.frame, "playVideo");
     }
   }
   if (now) settle();
@@ -900,7 +905,7 @@ function setActive(index, now) {
 
 function queueSettle() {
   clearTimeout(settleTimer);
-  settleTimer = setTimeout(settle, 180);
+  settleTimer = setTimeout(settle, 60);
 }
 
 function settle() {
@@ -1034,6 +1039,7 @@ function go(delta) {
   const index = Math.max(0, Math.min(count - 1, Math.max(0, activeIndex) + step));
   if (index === activeIndex) return;
   swipeActive = false;
+  swipeLockUntil = performance.now() + 480;
   warmNeighbors();
   jumpTo(index);
   setActive(index, true);
@@ -2127,7 +2133,13 @@ async function startUnlimited(opts = {}) {
   const inPlace = !fresh && feedMode === "foryou" && Boolean(scroller.querySelector(".slide"));
   unlocked = true;
   feedMode = "foryou";
+  // Same clean scroll state for fingerprint and slider unlock.
+  swipeActive = false;
+  swipeLockUntil = 0;
   snapLock = false;
+  unlockDrag = null;
+  userPaused = false;
+  soundOn = true;
   scroller.classList.add("live");
   seedFeed();
   await Promise.all([loadYt(), loadPool()]);
@@ -2142,10 +2154,19 @@ async function startUnlimited(opts = {}) {
     leaveStarter = activeId() === STARTER.id;
   }
   showScreen("feed");
-  // Unlock used to leave the scroller mid-transition with iframes inside it.
-  // Players now sit in a fixed layer, so a hard reset to slide 0 stays smooth.
   jumpTo(0);
   setActive(0, true);
+  // Kick playback immediately so the first Short is not left on the pause frame.
+  const lead = playerFor(slideList[0]);
+  if (lead) {
+    commandFrame(lead.frame, "unMute");
+    commandFrame(lead.frame, "playVideo");
+  }
+}
+
+async function openUnlockedFeed() {
+  ensurePlayersLayer();
+  await startUnlimited({ fresh: true });
 }
 
 async function fetchFollowBatch(want) {
@@ -2374,12 +2395,15 @@ async function finishUnlockSlide() {
   }
   setOpenFeed(true);
   closeUnlockGate();
-  if (!unlocked) await startUnlimited({ fresh: true });
-  else {
-    jumpTo(Math.max(activeIndex, 0));
-    settle();
+  // Use the exact same feed boot as fingerprint unlock.
+  try {
+    await openUnlockedFeed();
+    toast("Feed unlocked");
+  } catch (err) {
+    unlocked = false;
+    console.error(err);
+    toast("Couldn't start the feed");
   }
-  toast("Feed unlocked");
 }
 
 function bindUnlockSlider() {
@@ -2453,8 +2477,7 @@ async function unlockFromHold() {
     return;
   }
   try {
-    ensurePlayersLayer();
-    await startUnlimited({ fresh: true });
+    await openUnlockedFeed();
     toast("Feed unlocked");
   } catch (err) {
     unlocked = false;
@@ -2600,6 +2623,7 @@ function slideHeight() {
 
 function beginSwipe() {
   if (!slideList.length) return;
+  if (performance.now() < swipeLockUntil) return;
   swipeOrigin = Math.max(0, activeIndex < 0 ? 0 : activeIndex);
   swipeActive = true;
 }
@@ -2616,6 +2640,8 @@ function clampSwipeScroll() {
   } else if (scroller.scrollTop > max + 0.5) {
     snapLock = true;
     scroller.scrollTop = max;
+    // Hit the one-Short wall — kill the fling so it cannot bounce into another swipe.
+    swipeLockUntil = performance.now() + 420;
     requestAnimationFrame(() => { snapLock = false; });
   }
 }
@@ -2625,17 +2651,17 @@ function finishSwipe() {
     swipeActive = false;
     return;
   }
+  if (!swipeActive && performance.now() < swipeLockUntil) return;
   const height = slideHeight();
   const origin = swipeActive ? swipeOrigin : Math.max(0, activeIndex);
   swipeActive = false;
   const pos = scroller.scrollTop / height;
   let target = origin;
-  // Small drag commits so it feels snappy, but never more than one Short away.
-  if (pos >= origin + 0.16) target = origin + 1;
-  else if (pos <= origin - 0.16) target = origin - 1;
+  if (pos >= origin + 0.12) target = origin + 1;
+  else if (pos <= origin - 0.12) target = origin - 1;
   target = Math.max(0, Math.min(slideList.length - 1, target));
   target = Math.max(origin - 1, Math.min(origin + 1, target));
-  swipeLockUntil = performance.now() + 320;
+  swipeLockUntil = performance.now() + 480;
   snapLock = true;
   jumpTo(target);
   setActive(target, true);
@@ -2644,7 +2670,6 @@ function finishSwipe() {
 
 scroller.addEventListener("scroll", () => {
   if (!slideList.length || snapLock) return;
-  // Kill leftover fling momentum so a big swipe cannot skip past one Short.
   if (performance.now() < swipeLockUntil) {
     const stuck = Math.max(0, activeIndex);
     const top = stuck * slideHeight();
@@ -2655,11 +2680,12 @@ scroller.addEventListener("scroll", () => {
     }
     return;
   }
-  if (!swipeActive) beginSwipe();
+  // Only a real finger/pointer down may start a swipe. Auto-beginning on
+  // leftover fling scroll was what let big swipes skip several Shorts.
+  if (!swipeActive) return;
   clampSwipeScroll();
   const height = slideHeight();
   const raw = scroller.scrollTop / height;
-  // While dragging, only the current / next / previous Short can become active.
   let index = Math.round(raw);
   index = Math.max(swipeOrigin - 1, Math.min(swipeOrigin + 1, index));
   index = Math.max(0, Math.min(slideList.length - 1, index));
@@ -2667,6 +2693,14 @@ scroller.addEventListener("scroll", () => {
 }, { passive: true });
 
 scroller.addEventListener("scrollend", finishSwipe);
+
+scroller.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  if (performance.now() < swipeLockUntil) return;
+  if (event.deltaY > 8) go(1);
+  else if (event.deltaY < -8) go(-1);
+  swipeLockUntil = performance.now() + 480;
+}, { passive: false });
 
 window.addEventListener("resize", () => {
   const index = activeIndex;
@@ -2993,7 +3027,7 @@ window.addEventListener("pageshow", (event) => {
   renderFeed(false);
   paintInstall();
   try { openFeed = localStorage.getItem("tt-open-feed") === "1"; } catch {}
-  if (openFeed) startUnlimited({ fresh: true }).catch(() => {});
+  if (openFeed) openUnlockedFeed().catch(() => {});
 });
 
 ensurePlayersLayer();
@@ -3003,5 +3037,16 @@ paintScreens();
 paintInstall();
 refreshStarter();
 if (openFeed) {
-  startUnlimited({ fresh: true }).catch((err) => console.error(err));
+  openUnlockedFeed().catch((err) => console.error(err));
+} else {
+  // Locked opening Short should still be playing, not stuck on pause.
+  userPaused = false;
+  soundOn = true;
+  const boot = () => {
+    const lead = playerFor(slideList[Math.max(activeIndex, 0)]);
+    if (!lead) return;
+    commandFrame(lead.frame, "playVideo");
+  };
+  setTimeout(boot, 400);
+  setTimeout(boot, 1200);
 }
