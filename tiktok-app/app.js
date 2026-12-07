@@ -22,14 +22,30 @@ function hashStats(id) {
   };
 }
 
-const STARTER = {
-  id: "Q8m8dKKnHF4",
-  handle: "BBCComedyGreats",
-  name: "BBC Comedy Greats",
-  authorId: "UC7foTxErVJKorAitAcJuqDA",
-  caption: "Don't mention the war | Fawlty Towers | BBC Comedy Greats",
-  ...hashStats("Q8m8dKKnHF4"),
-};
+const BOOT_STARTERS = [
+  { id: "EZ8T4ler96Y", handle: "KiroText", name: "Kiro", authorId: "UClF0nAI7IX4i-K6A__IhT0g", caption: "Bro got the Temu special 💀", avatar: "034d8OgvvLlJQEDVAwrxAHBU1OAIbuw5kLkVuQuJGOD3GFgzZr8zxesMKm8oCUwR1ypMgvWlzYs=s48-c-k-c0x00ffffff-no-rj" },
+  { id: "R3YTslZdahQ", handle: "Gfgu-66", name: "Hhvb", authorId: "UCBi9FvU-f2I13x-LCCTR1Ow", caption: "I already said to wait! #movie #film #edit #drama #tvshow #fyp #foryou #shorts", avatar: "B6_B0nZCLlcXrAT-GRuti_OSN1TBlo7jibszPbPQ4mqs5tmvT4pTVlr8AzqvgImOqPAeC7n0zg=s48-c-k-c0x00ffffff-no-rj" },
+  { id: "RngjqOR4HXU", handle: "ItsBombiClat", name: "Bombiclat", authorId: "UCDdv9MQQu9IaMEJA9vCeWIg", caption: "President's Daugther #roblox #shorts", avatar: "QXYWHVOqZfmgVKQo9RE5zL_kavil7n0u-VTYSfTmmE3OBISuFeectkN7FR6MuQtj376a--IMKw=s48-c-k-c0x00ffffff-no-rj" },
+  { id: "G9ktRg_CeM8", handle: "Kirtikaart", name: "Kirtika Art", authorId: "UClCamiK6EUco4InTMjql6mA", caption: "mother gives everything for her daughter, hoping one day she's realize just how much love ❤️#art", avatar: "T8hVcKK5E6zpJdSLMJOK8R9bN1DYoohSuwQ7_U7nU6fa2vdHd0rXNIRvfMIvO1rk-ATqzEPSHA=s48-c-k-c0x00ffffff-no-rj" },
+  { id: "gUh1sIGM3rg", handle: "Brixel63", name: "Brixel", authorId: "UCNROD4SRe_ZUAysb-eGvCeQ", caption: "Every Baby Has A Twin In The Woods, And On Your 12th Birthday It Comes To TAKE YOUR PLACE", avatar: "f6aIs1SOHktIF24XG0OomYdYTLqa419eoLftzJpM45x4ySTsLUNTxZeHryqmCBSc4-K8-wb3WEE=s48-c-k-c0x00ffffff-no-rj" },
+  { id: "jeDjUcZimAI", handle: "butterbloxe", name: "butter blox", authorId: "UC4S92k4CuQkFvblKjdKxP2g", caption: "The Superpower 🦸", avatar: "1iVfMFQjE8tOfL1SdwT3DKtlDWkIheM5aL55Havuow9HVgOey0zZv0IJ6dGIR976WeFrgmmj=s48-c-k-c0x00ffffff-no-rj" },
+  { id: "OqH3rsDtTwM", handle: "KaruHeet", name: "Karu Heet", authorId: "UCw_DeHt9DMhT4e_Lxfncx-Q", caption: "The patience I have is immaculate at certain points ##foryoupageofficiall ##goawaykaren ##scam #", avatar: "wMxlJ-DOd-1icSiFprz3ztprHvmU8EWuN4l4cJdbWJio53BnkRbks2dQzww2NROtKzHaZFVozA=s48-c-k-c0x00ffffff-no-rj" },
+  { id: "CIgW4ukbMGs", handle: "CentraldaNoiva", name: "Central da Noiva", authorId: "UCmSaoeNfS0WbHxl2bYLgiDw", caption: "Um pequeno detalhe… 🔪👀", avatar: "gPvS06gDKr5IOzqzyOPe0IRcoGJGupRoDvsf2aXCe48qNaoY8oD_Top3AZKUNZA9iF29O0-XxQ=s48-c-k-c0x00ffffff-no-rj" },
+  { id: "leEth1s_fnc", handle: "blockotown", name: "Blocko", authorId: "UCpcoJ-TZg-dY14nfB8KPZYw", caption: "Skip ⏭️", avatar: "MerMcX4yMv2Om4yw-2jXB3h7v5Ps8YqqcsCabEu2epG-amid29lbv8unTARtKrD6l4hGe4h0=s48-c-k-c0x00ffffff-no-rj" },
+  { id: "Yf3GMe1EVho", handle: "ShadyzYT", name: "Shadeyz", authorId: "UC-bICmmBP4gR-tRwysBX7lg", caption: "The Link 🔗", avatar: "t-UR1U2nGa0HetpKIJ-wEmK3CB3oUikVRDqnBGGM2xoOPrisdKoWiolJKCiKJc43ulxY-QaZ=s48-c-k-c0x00ffffff-no-rj" },
+];
+
+function pickBootStarter() {
+  let last = "";
+  try { last = localStorage.getItem("tt-boot-id") || ""; } catch {}
+  const choices = BOOT_STARTERS.filter((item) => item.id !== last);
+  const pick = (choices.length ? choices : BOOT_STARTERS)[Math.floor(Math.random() * (choices.length || BOOT_STARTERS.length))];
+  try { localStorage.setItem("tt-boot-id", pick.id); } catch {}
+  const avatar = pick.avatar && !String(pick.avatar).startsWith("http") ? AVATAR_HOST + pick.avatar : pick.avatar;
+  return { ...pick, avatar, ...hashStats(pick.id) };
+}
+
+const STARTER = pickBootStarter();
 
 const SEEDS = [
   ["alex", "I watched this way too many times"],
@@ -62,8 +78,14 @@ const inboxDot = document.querySelector("#inbox-dot");
 const menuPanel = document.querySelector("#menu");
 const menuBackdrop = document.querySelector("#menu-backdrop");
 const loginErr = document.querySelector("#login-err");
+const unlockGate = document.querySelector("#unlock-gate");
 let loginErrTimer = 0;
 let menuOpen = false;
+let openFeed = false;
+try { openFeed = localStorage.getItem("tt-open-feed") === "1"; } catch {}
+let unlockMode = "unlock";
+let unlockDrag = null;
+let transparencyHold = 0;
 
 const slideList = scroller.getElementsByClassName("slide");
 const players = [];
@@ -73,11 +95,12 @@ let feedDir = 1;
 let backSteps = 0;
 let settleTimer = 0;
 let warmAt = 0;
+let snapLock = false;
 let watchingId = "";
 let seenTimer = 0;
 let activeIndex = -1;
 let userPaused = false;
-let soundOn = false;
+let soundOn = true;
 let feedMode = "foryou";
 let screen = "feed";
 let searchOpen = false;
@@ -351,12 +374,20 @@ function paintInboxDot() {
   inboxDot.hidden = !unseen;
 }
 
+function hasAiMedia(video) {
+  const text = decodeText(video?.caption || "").toLowerCase();
+  return /\b(ai[- ]?generated|aigenerated|made with ai|midjourney|sora\b|stable diffusion|chatgpt|generative ai|ai art|ai animation|#ai\b|\\#ai)\b/.test(text)
+    || /#ai(#|\s|$)/.test(text)
+    || /\bai generated media\b/.test(text);
+}
+
 function slideHtml(video) {
   const liked = !!likes()[video.id];
   const saved = !!saves()[video.id];
   const followed = !!follows()[video.handle];
   const sound = `original sound - ${decodeText(video.name)}`;
   const photo = video.avatar ? ` has-photo" style="--h:${hue(video.handle)};background-image:url('${cssUrl(video.avatar)}')` : `" style="--h:${hue(video.handle)}`;
+  const ai = hasAiMedia(video) ? `<div class="ai-label">Contains AI generated media</div>` : "";
   return `<article class="slide" data-id="${video.id}">
     <div class="stage">
       <img class="poster" alt="" decoding="async" src="${firstFrame(video.id)}" data-fallback="${poster(video.id)} https://i.ytimg.com/vi/${video.id}/hqdefault.jpg" />
@@ -366,10 +397,11 @@ function slideHtml(video) {
     <div class="speed" aria-hidden="true">Speed 2x${FAST}</div>
     <div class="meta">
       <button class="handle" type="button" data-action="creator" data-handle="${escapeHtml(video.handle)}">@${escapeHtml(video.handle)}</button>
+      ${ai}
       <p class="caption" data-action="caption">${captionHtml(video.caption)}</p>
       <div class="sound">${NOTE}<div class="marquee"><span>${escapeHtml(sound)}</span></div></div>
-      <div class="progress" aria-hidden="true"><i></i></div>
     </div>
+    <div class="progress" aria-hidden="true"><i></i></div>
     <div class="rail">
       <div class="avatar-wrap${followed ? " followed" : ""}">
         <button class="avatar${photo}" type="button" data-action="creator" data-handle="${escapeHtml(video.handle)}" aria-label="${escapeHtml(video.name)}">${initial(video.name)}</button>
@@ -1071,13 +1103,11 @@ function onHit(event) {
       if (!likes()[id]) toggleLike(id, true);
       else paintSlide(id);
     }
-    enableSound();
     return;
   }
   lastTap = now;
   tapTimer = setTimeout(() => {
-    if (!soundOn) enableSound();
-    else togglePause();
+    togglePause();
   }, 260);
 }
 
@@ -1256,21 +1286,9 @@ function showLoginError() {
 }
 
 async function refreshStarter() {
+  // Boot Short is already chosen from the fixed pool of 10 so the first
+  // paint never flashes an old Short like Fawlty Towers.
   await loadYt();
-  if (!yt || unlocked) return;
-  const pool = yt.start.filter((id) => ytRow(id) && !badIds.has(id));
-  if (pool.length < 2) return;
-  let pick = pool[Math.floor(Math.random() * pool.length)];
-  // Avoid showing the same Short twice in a row when possible.
-  if (pick === STARTER.id && pool.length > 1) {
-    pick = pool[(pool.indexOf(pick) + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length];
-  }
-  const video = ytVideo(pick);
-  if (!video) return;
-  knownVideos.delete(STARTER.id);
-  Object.assign(STARTER, video, hashStats(video.id));
-  knownVideos.set(STARTER.id, STARTER);
-  if (!unlocked && feedMode === "foryou" && screen === "feed") renderFeed(false);
 }
 
 function parseId(input) {
@@ -1566,13 +1584,45 @@ function interest() {
   return Array.isArray(list) ? list.filter((item) => item && isId(item.id)) : [];
 }
 
+function decayInterest() {
+  const list = interest();
+  if (!list.length) return;
+  const now = Date.now();
+  const next = list
+    .map((item) => {
+      const days = (now - (item.t || now)) / 86400000;
+      // Interests cool off and sometimes get randomly nudged so the feed
+      // does not stay locked on the same pocket of creators.
+      let w = (item.w || 0) * (0.92 + Math.random() * 0.1) / (1 + days / 10);
+      if (Math.random() < 0.08) w *= 0.55;
+      if (Math.random() < 0.05) w += 0.8;
+      return { ...item, w };
+    })
+    .filter((item) => item.w > 0.35)
+    .sort((a, b) => b.t - a.t)
+    .slice(0, 80);
+  save("tt-interest", next);
+}
+
+function pushTrending(count = 2) {
+  if (!yt?.start?.length) return;
+  let added = 0;
+  const start = Math.floor(Math.random() * Math.min(40, yt.start.length));
+  for (let i = 0; i < 40 && added < count; i++) {
+    const id = yt.start[(start + i) % yt.start.length];
+    if (!ytFresh(id) || ytNear.includes(id)) continue;
+    ytNear.unshift(id);
+    added += 1;
+  }
+}
+
 function engage(video, weight) {
   if (!unlocked || !video || video.id === STARTER.id) return;
   const list = interest();
   const next = ytNext(video.id).slice(0, 8);
   const prior = list.find((item) => item.id === video.id);
   if (prior) {
-    prior.w = Math.min(12, (prior.w || 0) + weight);
+    prior.w = Math.min(12, (prior.w || 0) + weight * (0.7 + Math.random() * 0.6));
     prior.t = Date.now();
     if (next.length) prior.n = next;
   } else if (weight > 0) {
@@ -1612,12 +1662,24 @@ function ytRelated() {
 
 function drawYt(count) {
   if (!yt || ytDry) return [];
+  decayInterest();
+  if (Math.random() < 0.35) pushTrending(1 + (Math.random() < 0.4 ? 1 : 0));
   const data = taste();
   const out = [];
   const ranked = [...ytRelated()]
-    .map(([id, score]) => [id, score * (0.75 + Math.random() * 0.5) + tasteBoost(ytPeek(id), data)])
+    .map(([id, score]) => [id, score * (0.45 + Math.random() * 0.9) + tasteBoost(ytPeek(id), data) * (0.6 + Math.random() * 0.8)])
     .sort((a, b) => b[1] - a[1])
     .map(([id]) => id);
+  // Sometimes shuffle the top of the ranked list so a "locked in" interest
+  // does not keep winning every draw.
+  if (ranked.length > 4 && Math.random() < 0.45) {
+    const slice = ranked.splice(0, Math.min(8, ranked.length));
+    for (let i = slice.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [slice[i], slice[j]] = [slice[j], slice[i]];
+    }
+    ranked.unshift(...slice);
+  }
   const pick = (ids) => {
     let spare = "";
     for (const id of ids) {
@@ -1628,30 +1690,38 @@ function drawYt(count) {
     return spare;
   };
   const pickStart = () => {
-    while (ytStartAt < yt.start.length && !ytFresh(yt.start[ytStartAt])) ytStartAt += 1;
-    return pick(yt.start.slice(ytStartAt, ytStartAt + 30));
+    const offset = Math.floor(Math.random() * Math.min(80, yt.start.length));
+    return pick([...yt.start.slice(offset, offset + 40), ...yt.start.slice(0, 20)]);
   };
   let matched = null;
   const pickMatched = () => {
     if (!matched) {
       matched = ytIds
         .filter(ytFresh)
-        .map((id) => [id, tasteBoost(ytPeek(id), data)])
-        .filter(([, score]) => score >= 0.2)
+        .map((id) => [id, tasteBoost(ytPeek(id), data) * (0.5 + Math.random())])
+        .filter(([, score]) => score >= 0.12)
         .sort((a, b) => b[1] - a[1])
-        .slice(0, 40)
+        .slice(0, 50)
         .map(([id]) => id);
+      if (matched.length > 3 && Math.random() < 0.5) {
+        const top = matched.splice(0, Math.min(10, matched.length));
+        for (let i = top.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [top[i], top[j]] = [top[j], top[i]];
+        }
+        matched.unshift(...top);
+      }
     }
     return pick(matched);
   };
   const pickAny = () => {
     let best = "";
     let bestScore = -1;
-    for (let i = 0; i < 30 && ytIds.length; i++) {
+    for (let i = 0; i < 40 && ytIds.length; i++) {
       const id = ytIds[Math.floor(Math.random() * ytIds.length)];
       if (!ytFresh(id)) continue;
       const peek = ytPeek(id);
-      const score = Math.random() + tasteBoost(peek, data) - (recentHandles.includes(peek.handle) ? 1 : 0);
+      const score = Math.random() * 1.4 + tasteBoost(peek, data) * 0.7 - (recentHandles.includes(peek.handle) ? 1.2 : 0);
       if (score > bestScore) {
         bestScore = score;
         best = id;
@@ -1660,9 +1730,13 @@ function drawYt(count) {
     return best || ytIds.find(ytFresh) || "";
   };
   while (out.length < count) {
-    const explore = ytTurn % 3 === 2;
+    const roll = Math.random();
+    // More often push trending / start-order Shorts so the feed keeps moving.
+    const explore = roll < 0.42 || ytTurn % 2 === 0;
     ytTurn += 1;
-    let id = explore ? "" : pick(ytNear) || pick(ranked) || pickMatched();
+    let id = "";
+    if (explore) id = pickStart() || pickAny();
+    else id = pick(ytNear) || pick(ranked) || pickMatched();
     if (!id) id = pickStart();
     if (!id) id = pick(ranked) || pickMatched() || pickAny();
     if (!id) {
@@ -1675,7 +1749,7 @@ function drawYt(count) {
     if (nearAt >= 0) ytNear.splice(nearAt, 1);
     if (!video) continue;
     recentHandles.push(video.handle);
-    if (recentHandles.length > 4) recentHandles.shift();
+    if (recentHandles.length > 3) recentHandles.shift();
     out.push(video);
   }
   return out;
@@ -2186,6 +2260,121 @@ async function setFeedMode(mode) {
   renderFeed(false);
 }
 
+function setOpenFeed(on) {
+  openFeed = !!on;
+  try { localStorage.setItem("tt-open-feed", openFeed ? "1" : "0"); } catch {}
+}
+
+function paintUnlockGate() {
+  const title = document.querySelector("#unlock-title");
+  const copy = document.querySelector("#unlock-copy");
+  const hint = document.querySelector("#unlock-hint");
+  if (unlockMode === "lock") {
+    if (title) title.textContent = "Slide to lock feed";
+    if (copy) copy.textContent = "Turn fingerprint unlock back on";
+    if (hint) hint.textContent = "lock";
+  } else {
+    if (title) title.textContent = "Slide to unlock feed";
+    if (copy) copy.textContent = "Skip fingerprint and open your For You feed";
+    if (hint) hint.textContent = "slide";
+  }
+  resetUnlockSlider();
+}
+
+function resetUnlockSlider() {
+  const thumb = document.querySelector("#unlock-thumb");
+  const fill = document.querySelector("#unlock-fill");
+  if (thumb) thumb.style.left = "4px";
+  if (fill) fill.style.width = "52px";
+  unlockGate?.classList.remove("done");
+}
+
+function openUnlockGate(mode) {
+  unlockMode = mode === "lock" ? "lock" : "unlock";
+  paintUnlockGate();
+  unlockGate.hidden = false;
+  closeMenu();
+}
+
+unlockGate?.addEventListener("click", (event) => {
+  if (event.target === unlockGate) closeUnlockGate();
+});
+
+function closeUnlockGate() {
+  unlockGate.hidden = true;
+  unlockDrag = null;
+  resetUnlockSlider();
+}
+
+async function finishUnlockSlide() {
+  unlockGate.classList.add("done");
+  if (navigator.vibrate) navigator.vibrate(18);
+  await new Promise((r) => setTimeout(r, 220));
+  if (unlockMode === "lock") {
+    setOpenFeed(false);
+    unlocked = false;
+    live.splice(0);
+    stopSpeed();
+    scroller.classList.remove("live");
+    closeUnlockGate();
+    showScreen("feed");
+    renderFeed(false);
+    syncPlayers(true);
+    toast("Feed locked");
+    return;
+  }
+  setOpenFeed(true);
+  closeUnlockGate();
+  if (!unlocked) await startUnlimited();
+  toast("Feed unlocked");
+}
+
+function bindUnlockSlider() {
+  const track = document.querySelector("#unlock-track");
+  const thumb = document.querySelector("#unlock-thumb");
+  const fill = document.querySelector("#unlock-fill");
+  if (!track || !thumb || track.dataset.bound) return;
+  track.dataset.bound = "1";
+  const maxFor = () => Math.max(0, track.clientWidth - thumb.clientWidth - 8);
+  const setX = (x) => {
+    const max = maxFor();
+    const next = Math.max(0, Math.min(max, x));
+    thumb.style.left = 4 + next + "px";
+    fill.style.width = 52 + next + "px";
+    thumb.setAttribute("aria-valuenow", String(Math.round((next / (max || 1)) * 100)));
+    return next / (max || 1);
+  };
+  const onDown = (event) => {
+    if (event.button) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const origin = parseFloat(thumb.style.left || "4") - 4;
+    unlockDrag = { startX, origin };
+    thumb.setPointerCapture?.(event.pointerId);
+  };
+  const onMove = (event) => {
+    if (!unlockDrag) return;
+    setX(unlockDrag.origin + (event.clientX - unlockDrag.startX));
+  };
+  const onUp = async (event) => {
+    if (!unlockDrag) return;
+    const ratio = setX(unlockDrag.origin + (event.clientX - unlockDrag.startX));
+    unlockDrag = null;
+    if (ratio >= 0.92) await finishUnlockSlide();
+    else resetUnlockSlider();
+  };
+  thumb.addEventListener("pointerdown", onDown);
+  track.addEventListener("pointerdown", (event) => {
+    if (event.target === thumb) return;
+    const rect = track.getBoundingClientRect();
+    const ratio = setX(event.clientX - rect.left - thumb.clientWidth / 2);
+    if (ratio >= 0.92) finishUnlockSlide();
+  });
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", () => { unlockDrag = null; resetUnlockSlider(); });
+}
+
 async function unlockFromHold() {
   if (fingerBusy) return;
   if (unlocked) {
@@ -2344,8 +2533,28 @@ function indexFromScroll() {
 }
 
 scroller.addEventListener("scroll", () => {
-  if (!slideList.length) return;
+  if (!slideList.length || snapLock) return;
   warmNeighbors();
+  const height = scroller.clientHeight || 1;
+  const pos = scroller.scrollTop;
+  const base = Math.max(activeIndex, 0) * height;
+  const delta = pos - base;
+  // Jump as soon as the drag crosses a small threshold so the feed feels
+  // as snappy as the real app instead of waiting for a slow snap settle.
+  if (activeIndex >= 0 && delta > height * 0.1 && activeIndex < slideList.length - 1) {
+    snapLock = true;
+    jumpTo(activeIndex + 1);
+    setActive(activeIndex + 1, true);
+    requestAnimationFrame(() => { snapLock = false; });
+    return;
+  }
+  if (activeIndex > 0 && delta < -height * 0.1) {
+    snapLock = true;
+    jumpTo(activeIndex - 1);
+    setActive(activeIndex - 1, true);
+    requestAnimationFrame(() => { snapLock = false; });
+    return;
+  }
   const index = indexFromScroll();
   if (index !== activeIndex) setActive(index);
 }, { passive: true });
@@ -2397,6 +2606,12 @@ scroller.addEventListener("pointermove", (event) => {
 scroller.addEventListener("contextmenu", (event) => {
   if (event.target.closest("[data-action='hit']")) event.preventDefault();
 });
+
+app.addEventListener("pointerdown", () => {
+  if (!soundOn) soundOn = true;
+  const lead = players.find((player) => player.slide === slideList[activeIndex]);
+  if (lead) commandFrame(lead.frame, "unMute");
+}, { passive: true });
 
 app.addEventListener("pointerup", (event) => {
   const wasFast = stopSpeed();
@@ -2452,6 +2667,8 @@ app.addEventListener("click", (event) => {
     /* Drawer login is intentionally a no-op. */
   } else if (action === "noop") {
     /* Static menu links do nothing. */
+  } else if (action === "transparency") {
+    /* Hold Transparency for 2s to open the unlock slider. */
   } else if (action === "fake-login") {
     showLoginError();
   } else if (action === "like" && id) {
@@ -2464,9 +2681,8 @@ app.addEventListener("click", (event) => {
     /* Share is intentionally disabled. */
   } else if (action === "follow") {
     toggleFollow(target.dataset.handle);
-    if (sheetOpen && commentFor == null) openCreator(target.dataset.handle);
   } else if (action === "creator") {
-    openCreator(target.dataset.handle);
+    /* Creator profile taps are intentionally disabled. */
   } else if (action === "caption") {
     target.classList.toggle("open");
   } else if (action === "close") {
@@ -2528,7 +2744,7 @@ document.addEventListener("keydown", (event) => {
   if (typing || screen !== "feed") return;
   if (event.key === "ArrowDown") { event.preventDefault(); go(1); }
   if (event.key === "ArrowUp") { event.preventDefault(); go(-1); }
-  if (event.key === " ") { event.preventDefault(); if (!soundOn) enableSound(); else togglePause(); }
+  if (event.key === " ") { event.preventDefault(); togglePause(); }
   if (event.key === "l" || event.key === "L") { const id = activeId(); if (id) toggleLike(id, false); }
 });
 
@@ -2604,11 +2820,34 @@ profileBtn.addEventListener("pointerdown", (event) => {
   holdTimer = setTimeout(() => {
     holdFired = true;
     const button = document.querySelector("#install-hold");
-    if (button) button.hidden = false;
-    if (navigator.vibrate) navigator.vibrate(20);
+    if (button) {
+      button.hidden = !button.hidden;
+      if (!button.hidden && navigator.vibrate) navigator.vibrate(20);
+    }
   }, 2000);
 });
 profileBtn.addEventListener("contextmenu", (event) => event.preventDefault());
+
+const transparencyBtn = document.querySelector("#transparency-btn");
+if (transparencyBtn) {
+  transparencyBtn.addEventListener("pointerdown", (event) => {
+    if (event.button) return;
+    clearTimeout(transparencyHold);
+    transparencyHold = setTimeout(() => {
+      openUnlockGate(openFeed || unlocked ? "lock" : "unlock");
+      if (navigator.vibrate) navigator.vibrate(20);
+    }, 2000);
+  });
+  const clearTransparency = () => {
+    clearTimeout(transparencyHold);
+    transparencyHold = 0;
+  };
+  transparencyBtn.addEventListener("pointerup", clearTransparency);
+  transparencyBtn.addEventListener("pointerleave", clearTransparency);
+  transparencyBtn.addEventListener("pointercancel", clearTransparency);
+  transparencyBtn.addEventListener("contextmenu", (event) => event.preventDefault());
+}
+bindUnlockSlider();
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js");
 
@@ -2645,6 +2884,8 @@ window.addEventListener("pageshow", (event) => {
   scroller.classList.remove("live");
   renderFeed(false);
   paintInstall();
+  try { openFeed = localStorage.getItem("tt-open-feed") === "1"; } catch {}
+  if (openFeed) startUnlimited().catch(() => {});
 });
 
 paintInboxDot();
@@ -2652,3 +2893,6 @@ renderFeed(false);
 paintScreens();
 paintInstall();
 refreshStarter();
+if (openFeed) {
+  startUnlimited().catch(() => {});
+}
