@@ -3,7 +3,7 @@ const CRED_KEY = "tt-fingerprint";
 const FEED_TAGS = ["viral", "funnyvideo", "food", "magic", "shortsvideo", "shorts", "comedy", "memes", "soccer", "basketball", "gaming", "animals", "dance", "travel", "cars", "fitness", "diy", "nature", "science", "art", "music", "pets", "satisfying", "trending"];
 const PLAIN_TAGS = new Set(["shorts", "short", "viral", "fyp", "foryou", "foryoupage", "trending", "youtubeshorts", "ytshorts", "shortsfeed", "shortsvideo", "shortvideo", "youtube", "tiktok", "reels", "explore", "subscribe", "like", "video", "videos"]);
 const BANK_LOW = 14;
-const FEED_AHEAD = 6;
+const FEED_AHEAD = 10;
 const FEED_URLS = [
   "https://raw.githubusercontent.com/LukeAnthony-Del/Tiktok.com/feed-data/feed.json",
   "./feed.json",
@@ -71,6 +71,7 @@ const GATE_PROFILE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12
 
 const app = document.querySelector("#app");
 const scroller = document.querySelector("#scroller");
+const playersLayer = document.querySelector("#players");
 const sheet = document.querySelector("#sheet");
 const backdrop = document.querySelector("#backdrop");
 const searchLayer = document.querySelector("#search");
@@ -450,7 +451,10 @@ function jumpTo(index) {
 }
 
 function clearFeed(html) {
-  for (const player of players) clearTimeout(player.timer);
+  for (const player of players) {
+    clearTimeout(player.timer);
+    player.box.remove();
+  }
   players.splice(0);
   scroller.innerHTML = html;
 }
@@ -557,7 +561,7 @@ function bootPlayer(player) {
   const url = frameSrc(player.id, true);
   if (!player.box.isConnected) {
     player.frame.src = url;
-    scroller.appendChild(player.box);
+    playersLayer.appendChild(player.box);
     return;
   }
   try {
@@ -650,20 +654,9 @@ function fillPlayers() {
 
 function placePlayers() {
   const lead = slideList[activeIndex];
-  if (!lead) return;
   for (const player of players) {
-    const slide = player.slide;
-    if (!slide || !slide.isConnected) continue;
-    // A video that has not started yet waits behind the one on screen, because
-    // phones only start a video that is inside the screen. Once it is ready it
-    // moves to its own place in the feed.
-    const spot = player.started || slide === lead ? slide : lead;
-    const top = spot.offsetTop + "px";
-    const height = spot.offsetHeight + "px";
-    const order = slide === lead ? "1" : "0";
-    if (player.box.style.top !== top) player.box.style.top = top;
-    if (player.box.style.height !== height) player.box.style.height = height;
-    if (player.box.style.zIndex !== order) player.box.style.zIndex = order;
+    const on = Boolean(lead && player.slide === lead);
+    player.box.classList.toggle("is-lead", on);
   }
 }
 
@@ -855,13 +848,10 @@ function setActive(index, now) {
     }
     userPaused = false;
     activeIndex = index;
-    const slide = slideList[index];
-    slide.classList.add("is-active");
-    const player = playerFor(slide);
-    if (player?.started && shouldPlay() && !userPaused) {
-      slide.classList.add("is-playing");
-      slide.classList.remove("is-paused");
-    }
+    slideList[index].classList.add("is-active");
+    // Do not toggle is-playing here. The fixed player layer still shows the
+    // previous lead until settle(), and flipping transparency early shows the
+    // wrong Short through the new slide.
   }
   if (now) settle();
   else queueSettle();
@@ -892,12 +882,11 @@ function settle() {
   warmNeighbors();
   const player = playerFor(slide);
   if (player) paintProgress(player);
-  // Feed growth / thinning after the swipe has finished, never during it.
+  // Keep the feed topped up immediately so fast swipes never dead-end,
+  // but delay thinning so we do not rewrite DOM under the finger.
+  pumpIfNeeded(activeIndex);
   clearTimeout(thinTimer);
-  thinTimer = setTimeout(() => {
-    pumpIfNeeded(activeIndex);
-    thinSlides();
-  }, 220);
+  thinTimer = setTimeout(thinSlides, 450);
 }
 
 function scoreLeave() {
@@ -2110,8 +2099,10 @@ async function startUnlimited(opts = {}) {
     leaveStarter = activeId() === STARTER.id;
   }
   showScreen("feed");
-  jumpTo(Math.max(activeIndex, 0));
-  settle();
+  // Unlock used to leave the scroller mid-transition with iframes inside it.
+  // Players now sit in a fixed layer, so a hard reset to slide 0 stays smooth.
+  jumpTo(0);
+  setActive(0, true);
 }
 
 async function fetchFollowBatch(want) {

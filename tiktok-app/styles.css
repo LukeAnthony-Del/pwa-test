@@ -61,6 +61,15 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 #feed { overflow: hidden; }
 
+.players-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: #000;
+  pointer-events: none;
+}
+
 .topbar {
   position: absolute;
   z-index: 5;
@@ -189,6 +198,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .scroller {
   position: absolute;
   inset: 0;
+  z-index: 1;
   overflow-y: scroll;
   scroll-snap-type: y mandatory;
   scrollbar-width: none;
@@ -196,6 +206,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
   overflow-anchor: none;
+  background: transparent;
 }
 
 .scroller.live { scroll-behavior: auto; }
@@ -218,14 +229,19 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 .player {
   position: absolute;
-  z-index: 0;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   overflow: hidden;
   background: #000;
   pointer-events: none;
+  opacity: 0;
+  /* Keep offscreen players mounted but invisible so swipes never drag iframes. */
+  visibility: hidden;
+}
+
+.player.is-lead {
+  opacity: 1;
+  visibility: visible;
+  z-index: 1;
 }
 
 .player iframe {
