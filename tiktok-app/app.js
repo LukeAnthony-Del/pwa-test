@@ -116,7 +116,7 @@ let warmAt = 0;
 let snapLock = false;
 let swipeOrigin = 0;
 let swipeActive = false;
-let swipeLockUntil = 0;
+let swipeEndTimer = 0;
 let watchingId = "";
 let seenTimer = 0;
 let activeIndex = -1;
@@ -821,7 +821,7 @@ function pumpIfNeeded(index) {
 }
 
 function thinSlides() {
-  if (!unlocked || slideList.length < 40) return;
+  if (!unlocked || swipeActive || slideList.length < 40) return;
   let restored = false;
   [...slideList].forEach((slide, at) => {
     // Only thin far ahead. Changing slides above the active one shifts
@@ -911,7 +911,8 @@ function queueSettle() {
 function settle() {
   clearTimeout(settleTimer);
   settleTimer = 0;
-  if (snapLock) return;
+  // Never mount players or rewrite the feed while a swipe is in progress.
+  if (snapLock || swipeActive) return;
   const slide = slideList[activeIndex];
   if (!slide) return;
   const id = slide.dataset.id;
@@ -1039,7 +1040,7 @@ function go(delta) {
   const index = Math.max(0, Math.min(count - 1, Math.max(0, activeIndex) + step));
   if (index === activeIndex) return;
   swipeActive = false;
-  swipeLockUntil = performance.now() + 480;
+  swipeOrigin = index;
   warmNeighbors();
   jumpTo(index);
   setActive(index, true);
@@ -2137,7 +2138,7 @@ async function startUnlimited(opts = {}) {
   feedMode = "foryou";
   // Same clean scroll state for fingerprint, slider, and auto open-feed.
   swipeActive = false;
-  swipeLockUntil = 0;
+  swipeOrigin = 0;
   snapLock = false;
   unlockDrag = null;
   userPaused = false;
@@ -2160,7 +2161,7 @@ async function startUnlimited(opts = {}) {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   sizeSlides();
   swipeActive = false;
-  swipeLockUntil = 0;
+  swipeOrigin = 0;
   snapLock = false;
   jumpTo(0);
   setActive(0, true);
@@ -2635,85 +2636,40 @@ function slideHeight() {
 
 function beginSwipe() {
   if (!slideList.length) return;
-  // A new finger down always owns the gesture. swipeLockUntil only kills leftover fling.
+  clearTimeout(settleTimer);
+  clearTimeout(thinTimer);
   swipeOrigin = Math.max(0, activeIndex < 0 ? 0 : activeIndex);
   swipeActive = true;
-  swipeLockUntil = 0;
 }
 
-function clampSwipeScroll() {
-  if (!swipeActive || !slideList.length || snapLock) return;
-  const height = slideHeight();
-  const min = Math.max(0, swipeOrigin - 1) * height;
-  const max = Math.min(slideList.length - 1, swipeOrigin + 1) * height;
-  if (scroller.scrollTop < min - 0.5) {
-    snapLock = true;
-    scroller.scrollTop = min;
-    requestAnimationFrame(() => { snapLock = false; });
-  } else if (scroller.scrollTop > max + 0.5) {
-    snapLock = true;
-    scroller.scrollTop = max;
-    // Hit the one-Short wall — kill the fling so it cannot bounce into another swipe.
-    swipeLockUntil = performance.now() + 420;
-    requestAnimationFrame(() => { snapLock = false; });
-  }
-}
-
-function finishSwipe() {
-  // Only a real finger swipe may finish. Boot jumpTo/scrollend used to run this
-  // and set swipeLockUntil, which made auto open-feed refuse to scroll.
-  if (!swipeActive || !slideList.length) {
-    swipeActive = false;
-    return;
-  }
-  const height = slideHeight();
+// Native snap owns the gesture. Writing scrollTop while the finger is down
+// was the hitch on every unlocked swipe. This only runs after the snap lands.
+function releaseSwipe() {
+  if (snapLock || !slideList.length || !swipeActive) return;
   const origin = swipeOrigin;
   swipeActive = false;
-  const pos = scroller.scrollTop / height;
-  let target = origin;
-  if (pos >= origin + 0.12) target = origin + 1;
-  else if (pos <= origin - 0.12) target = origin - 1;
-  target = Math.max(0, Math.min(slideList.length - 1, target));
-  target = Math.max(origin - 1, Math.min(origin + 1, target));
-  swipeLockUntil = performance.now() + 480;
-  snapLock = true;
-  jumpTo(target);
-  setActive(target, true);
-  requestAnimationFrame(() => { snapLock = false; });
+  let index = indexFromScroll();
+  if (Math.abs(index - origin) > 1) {
+    index = origin + (index > origin ? 1 : -1);
+    index = Math.max(0, Math.min(slideList.length - 1, index));
+    snapLock = true;
+    jumpTo(index);
+    requestAnimationFrame(() => { snapLock = false; });
+  }
+  swipeOrigin = index;
+  if (index !== activeIndex) setActive(index, true);
+  else settle();
 }
 
-scroller.addEventListener("scroll", () => {
-  if (!slideList.length || snapLock) return;
-  if (performance.now() < swipeLockUntil) {
-    const stuck = Math.max(0, activeIndex);
-    const top = stuck * slideHeight();
-    if (Math.abs(scroller.scrollTop - top) > 1) {
-      snapLock = true;
-      scroller.scrollTop = top;
-      requestAnimationFrame(() => { snapLock = false; });
-    }
-    return;
-  }
-  // Only a real finger/pointer down may start a swipe. Auto-beginning on
-  // leftover fling scroll was what let big swipes skip several Shorts.
-  if (!swipeActive) return;
-  clampSwipeScroll();
-  const height = slideHeight();
-  const raw = scroller.scrollTop / height;
-  let index = Math.round(raw);
-  index = Math.max(swipeOrigin - 1, Math.min(swipeOrigin + 1, index));
-  index = Math.max(0, Math.min(slideList.length - 1, index));
-  if (index !== activeIndex) setActive(index);
-}, { passive: true });
-
-scroller.addEventListener("scrollend", finishSwipe);
+scroller.addEventListener("scrollend", () => {
+  clearTimeout(swipeEndTimer);
+  releaseSwipe();
+});
 
 scroller.addEventListener("wheel", (event) => {
   event.preventDefault();
-  if (performance.now() < swipeLockUntil) return;
   if (event.deltaY > 8) go(1);
   else if (event.deltaY < -8) go(-1);
-  swipeLockUntil = performance.now() + 480;
 }, { passive: false });
 
 window.addEventListener("resize", () => {
@@ -2769,22 +2725,31 @@ app.addEventListener("pointerdown", () => {
 
 app.addEventListener("pointerup", (event) => {
   const wasFast = stopSpeed();
-  if (swipeActive) finishSwipe();
-  if (!pointerStart || wasFast || !event.target.closest("[data-action='hit']")) {
-    pointerStart = null;
-    return;
-  }
-  const dx = Math.abs(event.clientX - pointerStart.x);
-  const dy = Math.abs(event.clientY - pointerStart.y);
+  const start = pointerStart;
   pointerStart = null;
-  if (dx > 14 || dy > 14) return;
-  onHit(event);
+  if (start) {
+    const dx = Math.abs(event.clientX - start.x);
+    const dy = Math.abs(event.clientY - start.y);
+    const moved = dx > 14 || dy > 14;
+    if (!moved) swipeActive = false;
+    else {
+      clearTimeout(swipeEndTimer);
+      swipeEndTimer = setTimeout(releaseSwipe, 700);
+    }
+    if (!wasFast && !moved && event.target.closest("[data-action='hit']")) onHit(event);
+  } else if (swipeActive) {
+    clearTimeout(swipeEndTimer);
+    swipeEndTimer = setTimeout(releaseSwipe, 700);
+  }
 });
 
 app.addEventListener("pointercancel", () => {
   stopSpeed();
   pointerStart = null;
-  if (swipeActive) finishSwipe();
+  if (swipeActive) {
+    clearTimeout(swipeEndTimer);
+    swipeEndTimer = setTimeout(releaseSwipe, 700);
+  }
 });
 window.addEventListener("pointerup", stopSpeed);
 window.addEventListener("blur", stopSpeed);
