@@ -537,6 +537,16 @@ function playerFor(slide) {
   return players.find((player) => player.slide === slide) || null;
 }
 
+function mountPlayer(player, slide) {
+  if (!player?.box) return;
+  if (!slide || !slide.isConnected) {
+    ensurePlayersLayer().appendChild(player.box);
+    return;
+  }
+  const stage = slide.querySelector(".stage") || slide;
+  if (player.box.parentElement !== stage) stage.appendChild(player.box);
+}
+
 function makePlayer() {
   const box = document.createElement("div");
   box.className = "player";
@@ -576,15 +586,16 @@ function bootPlayer(player) {
   player.booted = false;
   player.shown = "";
   const url = frameSrc(player.id, true);
-  if (!player.box.isConnected) {
-    player.frame.src = url;
-    ensurePlayersLayer().appendChild(player.box);
+  mountPlayer(player, player.slide);
+  const frame = player.frame;
+  if (!frame.src) {
+    frame.src = url;
     return;
   }
   try {
-    player.frame.contentWindow.location.replace(url);
+    frame.contentWindow.location.replace(url);
   } catch {
-    player.frame.src = url;
+    frame.src = url;
   }
 }
 
@@ -595,6 +606,8 @@ function freePlayer(player) {
   player.id = "";
   player.started = false;
   player.rewind = false;
+  player.box.classList.remove("is-lead");
+  mountPlayer(player, null);
   commandFrame(player.frame, "mute");
   commandFrame(player.frame, "pauseVideo");
 }
@@ -603,6 +616,7 @@ function assignPlayer(player, slide) {
   const id = slide.dataset.id;
   if (player.slide && player.slide !== slide) player.slide.classList.remove("is-playing", "is-paused", "is-fast");
   player.slide = slide;
+  mountPlayer(player, slide);
   if (player.id === id) return;
   clearTimeout(player.timer);
   player.id = id;
@@ -672,6 +686,7 @@ function fillPlayers() {
 function placePlayers() {
   const lead = slideList[activeIndex];
   for (const player of players) {
+    if (player.slide) mountPlayer(player, player.slide);
     const on = Boolean(lead && player.slide === lead);
     player.box.classList.toggle("is-lead", on);
   }
@@ -865,10 +880,16 @@ function setActive(index, now) {
     }
     userPaused = false;
     activeIndex = index;
-    slideList[index].classList.add("is-active");
-    // Do not toggle is-playing here. The fixed player layer still shows the
-    // previous lead until settle(), and flipping transparency early shows the
-    // wrong Short through the new slide.
+    const slide = slideList[index];
+    slide.classList.add("is-active");
+    const player = playerFor(slide);
+    // Reveal this slide's own in-slide player as soon as it is ready so the
+    // video travels with the swipe instead of sitting still behind the feed.
+    if (player?.started && shouldPlay() && !userPaused) {
+      slide.classList.add("is-playing");
+      slide.classList.remove("is-paused");
+      player.box.classList.add("is-lead");
+    }
   }
   if (now) settle();
   else queueSettle();

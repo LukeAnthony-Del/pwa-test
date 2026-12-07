@@ -61,13 +61,14 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 #feed { overflow: hidden; }
 
+/* Holding pen for idle player iframes — not shown on screen. */
 .players-layer {
   position: absolute;
-  inset: 0;
-  z-index: 0;
+  width: 0;
+  height: 0;
   overflow: hidden;
-  background: #000;
   pointer-events: none;
+  opacity: 0;
 }
 
 .topbar {
@@ -198,7 +199,6 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .scroller {
   position: absolute;
   inset: 0;
-  z-index: 1;
   overflow-y: scroll;
   scroll-snap-type: y mandatory;
   scrollbar-width: none;
@@ -206,7 +206,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
   overflow-anchor: none;
-  background: transparent;
+  background: #000;
 }
 
 .scroller.live { scroll-behavior: auto; }
@@ -224,24 +224,19 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 .stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
 
-/* The video sits behind its slide; the slide turns see-through once it plays. */
-.slide.is-playing, .slide.is-playing .stage { background: transparent; }
-
+/* Player lives inside the slide so it scrolls away with it, like real TikTok. */
 .player {
   position: absolute;
   inset: 0;
+  z-index: 0;
   overflow: hidden;
   background: #000;
   pointer-events: none;
   opacity: 0;
-  /* Keep offscreen players mounted but invisible so swipes never drag iframes. */
-  visibility: hidden;
 }
 
 .player.is-lead {
   opacity: 1;
-  visibility: visible;
-  z-index: 1;
 }
 
 .player iframe {
