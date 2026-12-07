@@ -464,10 +464,14 @@ function slideAt(index) {
 }
 
 function jumpTo(index) {
-  // Straight there, without the smooth glide the unlocked feed uses for swipes.
+  // Programmatic moves must not be treated as a finger swipe.
+  snapLock = true;
+  clearTimeout(swipeEndTimer);
+  scroller.classList.remove("is-swiping");
   scroller.style.scrollBehavior = "auto";
   scroller.scrollTop = index * scroller.clientHeight;
   scroller.style.scrollBehavior = "";
+  requestAnimationFrame(() => { snapLock = false; });
 }
 
 function clearFeed(html) {
@@ -911,8 +915,8 @@ function queueSettle() {
 function settle() {
   clearTimeout(settleTimer);
   settleTimer = 0;
-  // Never mount players or rewrite the feed while a swipe is in progress.
-  if (snapLock || swipeActive) return;
+  // Never mount players or rewrite the feed while a finger swipe is in progress.
+  if (swipeActive) return;
   const slide = slideList[activeIndex];
   if (!slide) return;
   const id = slide.dataset.id;
@@ -2642,37 +2646,34 @@ function beginSwipe() {
   swipeActive = true;
 }
 
-// Native snap owns the gesture. Writing scrollTop while the finger is down
-// was the hitch on every unlocked swipe. This only runs after the snap lands.
+// The scroller is the only thing that moves a swipe. This runs once the snap
+// has actually stopped, and it never writes scrollTop.
 function releaseSwipe() {
-  if (snapLock || !slideList.length || !swipeActive) return;
-  const origin = swipeOrigin;
+  if (snapLock || !slideList.length) return;
   swipeActive = false;
-  let index = indexFromScroll();
-  if (Math.abs(index - origin) > 1) {
-    index = origin + (index > origin ? 1 : -1);
-    index = Math.max(0, Math.min(slideList.length - 1, index));
-    snapLock = true;
-    jumpTo(index);
-    requestAnimationFrame(() => { snapLock = false; });
-  }
+  scroller.classList.remove("is-swiping");
+  const index = indexFromScroll();
   swipeOrigin = index;
   if (index !== activeIndex) setActive(index, true);
   else settle();
 }
+
+scroller.addEventListener("scroll", () => {
+  if (snapLock || !slideList.length) return;
+  const height = slideHeight();
+  const moved = Math.abs(scroller.scrollTop - Math.max(activeIndex, 0) * height) > 2;
+  if (swipeActive || moved) scroller.classList.add("is-swiping");
+  clearTimeout(swipeEndTimer);
+  swipeEndTimer = setTimeout(releaseSwipe, 140);
+}, { passive: true });
 
 scroller.addEventListener("scrollend", () => {
   clearTimeout(swipeEndTimer);
   releaseSwipe();
 });
 
-scroller.addEventListener("wheel", (event) => {
-  event.preventDefault();
-  if (event.deltaY > 8) go(1);
-  else if (event.deltaY < -8) go(-1);
-}, { passive: false });
-
 window.addEventListener("resize", () => {
+  if (swipeActive || scroller.classList.contains("is-swiping")) return;
   const index = activeIndex;
   sizeSlides();
   if (index >= 0) jumpTo(index);
@@ -2731,15 +2732,11 @@ app.addEventListener("pointerup", (event) => {
     const dx = Math.abs(event.clientX - start.x);
     const dy = Math.abs(event.clientY - start.y);
     const moved = dx > 14 || dy > 14;
-    if (!moved) swipeActive = false;
-    else {
-      clearTimeout(swipeEndTimer);
-      swipeEndTimer = setTimeout(releaseSwipe, 700);
+    if (!moved) {
+      swipeActive = false;
+      scroller.classList.remove("is-swiping");
     }
     if (!wasFast && !moved && event.target.closest("[data-action='hit']")) onHit(event);
-  } else if (swipeActive) {
-    clearTimeout(swipeEndTimer);
-    swipeEndTimer = setTimeout(releaseSwipe, 700);
   }
 });
 
@@ -2748,7 +2745,7 @@ app.addEventListener("pointercancel", () => {
   pointerStart = null;
   if (swipeActive) {
     clearTimeout(swipeEndTimer);
-    swipeEndTimer = setTimeout(releaseSwipe, 700);
+    swipeEndTimer = setTimeout(releaseSwipe, 400);
   }
 });
 window.addEventListener("pointerup", stopSpeed);

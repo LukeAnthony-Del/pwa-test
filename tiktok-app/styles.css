@@ -216,7 +216,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   position: relative;
   z-index: 2;
   scroll-snap-align: start;
-  scroll-snap-stop: always;
+  scroll-snap-stop: normal;
   overflow: hidden;
   background: #000;
 }
@@ -264,6 +264,10 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 }
 
 .slide.is-playing .poster { opacity: 0; }
+
+/* YouTube frames do not move with a finger on phones. Posters do. */
+.scroller.is-swiping .player { opacity: 0; }
+.scroller.is-swiping .poster { opacity: 1; }
 
 .hit {
   position: absolute;
