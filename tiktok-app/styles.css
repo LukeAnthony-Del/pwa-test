@@ -195,6 +195,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   overscroll-behavior: none;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+  overflow-anchor: none;
 }
 
 .scroller.live { scroll-behavior: auto; }

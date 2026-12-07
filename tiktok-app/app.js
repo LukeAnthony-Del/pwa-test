@@ -793,14 +793,17 @@ function thinSlides() {
   if (!unlocked || slideList.length < 40) return;
   let restored = false;
   [...slideList].forEach((slide, at) => {
-    const far = Math.abs(at - activeIndex) > 12;
-    if (far && !slide.dataset.thin) {
+    // Only thin far ahead. Changing slides above the active one shifts
+    // scrollTop and makes the feed hitch.
+    const farAhead = at > activeIndex + 12;
+    const farBehind = at < activeIndex - 16;
+    if ((farAhead || farBehind) && !slide.dataset.thin) {
       const player = playerFor(slide);
       if (player) freePlayer(player);
       slide.dataset.thin = "1";
       slide.classList.remove("is-playing", "is-paused", "is-fast");
       slide.innerHTML = "";
-    } else if (!far && slide.dataset.thin) {
+    } else if (!farAhead && !farBehind && slide.dataset.thin && at >= activeIndex) {
       const video = videoById(slide.dataset.id);
       if (!video) return;
       const box = document.createElement("div");
@@ -835,13 +838,14 @@ function loadAvatar(slide) {
   }, 1500);
 }
 
-// While the feed is moving only the cheap part runs: the video under the finger
-// starts and the old one goes quiet. Everything else waits for settle().
+// While the feed is moving only class changes run. Moving YouTube iframes or
+// sending player commands mid-swipe is what made scrolling feel glitchy.
 function setActive(index, now) {
   if (index < 0 || index >= slideList.length) return;
   if (index !== activeIndex) {
     stopSpeed();
-    slideList[activeIndex]?.classList.remove("is-paused", "is-active");
+    const prev = slideList[activeIndex];
+    if (prev) prev.classList.remove("is-paused", "is-active");
     if (activeIndex >= 0 && index > activeIndex) {
       feedDir = 1;
       backSteps = 0;
@@ -853,14 +857,11 @@ function setActive(index, now) {
     activeIndex = index;
     const slide = slideList[index];
     slide.classList.add("is-active");
-    fillPlayers();
     const player = playerFor(slide);
     if (player?.started && shouldPlay() && !userPaused) {
       slide.classList.add("is-playing");
       slide.classList.remove("is-paused");
     }
-    if (player) paintProgress(player);
-    syncPlayers(false);
   }
   if (now) settle();
   else queueSettle();
@@ -868,12 +869,13 @@ function setActive(index, now) {
 
 function queueSettle() {
   clearTimeout(settleTimer);
-  settleTimer = setTimeout(settle, 140);
+  settleTimer = setTimeout(settle, 180);
 }
 
 function settle() {
   clearTimeout(settleTimer);
   settleTimer = 0;
+  if (snapLock) return;
   const slide = slideList[activeIndex];
   if (!slide) return;
   const id = slide.dataset.id;
@@ -887,9 +889,15 @@ function settle() {
   }
   fillPlayers();
   syncPlayers(true);
-  pumpIfNeeded(activeIndex);
+  warmNeighbors();
+  const player = playerFor(slide);
+  if (player) paintProgress(player);
+  // Feed growth / thinning after the swipe has finished, never during it.
   clearTimeout(thinTimer);
-  thinTimer = setTimeout(thinSlides, 400);
+  thinTimer = setTimeout(() => {
+    pumpIfNeeded(activeIndex);
+    thinSlides();
+  }, 220);
 }
 
 function scoreLeave() {
@@ -2543,31 +2551,17 @@ function indexFromScroll() {
   return Math.max(0, Math.min(slideCount() - 1, Math.round(scroller.scrollTop / height)));
 }
 
-function snapFeed() {
-  if (!slideList.length || snapLock) return;
-  const height = scroller.clientHeight || 1;
-  if (height < 1) return;
-  const target = Math.max(0, Math.min(slideList.length - 1, Math.round(scroller.scrollTop / height)));
-  const top = target * height;
-  if (Math.abs(scroller.scrollTop - top) > 2) {
-    snapLock = true;
-    jumpTo(target);
-    requestAnimationFrame(() => { snapLock = false; });
-  }
-  if (target !== activeIndex) setActive(target, true);
-  else settle();
-}
-
 scroller.addEventListener("scroll", () => {
   if (!slideList.length || snapLock) return;
-  warmNeighbors();
-  // During the drag only update which Short is active. Forcing jumpTo here
-  // fought the browser snap and made the unlocked feed feel glitchy.
   const index = indexFromScroll();
   if (index !== activeIndex) setActive(index);
 }, { passive: true });
 
-scroller.addEventListener("scrollend", snapFeed);
+scroller.addEventListener("scrollend", () => {
+  const index = indexFromScroll();
+  if (index !== activeIndex) setActive(index, true);
+  else settle();
+});
 
 window.addEventListener("resize", () => {
   const index = activeIndex;
@@ -2595,7 +2589,6 @@ scroller.addEventListener("pointerdown", (event) => {
   if (event.button || !event.target.closest("[data-action='hit']")) return;
   pointerStart = { x: event.clientX, y: event.clientY };
   stopSpeed();
-  warmNeighbors();
   speedTimer = setTimeout(startSpeed, 420);
 });
 
@@ -2621,7 +2614,6 @@ app.addEventListener("pointerdown", () => {
 
 app.addEventListener("pointerup", (event) => {
   const wasFast = stopSpeed();
-  if (pointerStart) snapFeed();
   if (!pointerStart || wasFast || !event.target.closest("[data-action='hit']")) {
     pointerStart = null;
     return;
