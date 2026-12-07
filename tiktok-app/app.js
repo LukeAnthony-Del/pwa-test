@@ -2128,12 +2128,14 @@ function pumpLive() {
   if (needBank && bank.length < BANK_LOW && !refilling && Date.now() >= refillAfter) refillBank();
 }
 
+let unlockBoot = null;
+
 async function startUnlimited(opts = {}) {
   const fresh = !!opts.fresh;
   const inPlace = !fresh && feedMode === "foryou" && Boolean(scroller.querySelector(".slide"));
   unlocked = true;
   feedMode = "foryou";
-  // Same clean scroll state for fingerprint and slider unlock.
+  // Same clean scroll state for fingerprint, slider, and auto open-feed.
   swipeActive = false;
   swipeLockUntil = 0;
   snapLock = false;
@@ -2154,19 +2156,29 @@ async function startUnlimited(opts = {}) {
     leaveStarter = activeId() === STARTER.id;
   }
   showScreen("feed");
+  // Wait for layout so slide heights are real before arming scroll.
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  sizeSlides();
+  swipeActive = false;
+  swipeLockUntil = 0;
+  snapLock = false;
   jumpTo(0);
   setActive(0, true);
-  // Kick playback immediately so the first Short is not left on the pause frame.
+  // Autoplay muted first — unmute only after a real tap (browser gesture rules).
   const lead = playerFor(slideList[0]);
   if (lead) {
-    commandFrame(lead.frame, "unMute");
+    commandFrame(lead.frame, "mute");
     commandFrame(lead.frame, "playVideo");
   }
 }
 
 async function openUnlockedFeed() {
-  ensurePlayersLayer();
-  await startUnlimited({ fresh: true });
+  if (unlockBoot) return unlockBoot;
+  unlockBoot = (async () => {
+    ensurePlayersLayer();
+    await startUnlimited({ fresh: true });
+  })().finally(() => { unlockBoot = null; });
+  return unlockBoot;
 }
 
 async function fetchFollowBatch(want) {
@@ -2623,9 +2635,10 @@ function slideHeight() {
 
 function beginSwipe() {
   if (!slideList.length) return;
-  if (performance.now() < swipeLockUntil) return;
+  // A new finger down always owns the gesture. swipeLockUntil only kills leftover fling.
   swipeOrigin = Math.max(0, activeIndex < 0 ? 0 : activeIndex);
   swipeActive = true;
+  swipeLockUntil = 0;
 }
 
 function clampSwipeScroll() {
@@ -2647,13 +2660,14 @@ function clampSwipeScroll() {
 }
 
 function finishSwipe() {
-  if (!slideList.length) {
+  // Only a real finger swipe may finish. Boot jumpTo/scrollend used to run this
+  // and set swipeLockUntil, which made auto open-feed refuse to scroll.
+  if (!swipeActive || !slideList.length) {
     swipeActive = false;
     return;
   }
-  if (!swipeActive && performance.now() < swipeLockUntil) return;
   const height = slideHeight();
-  const origin = swipeActive ? swipeOrigin : Math.max(0, activeIndex);
+  const origin = swipeOrigin;
   swipeActive = false;
   const pos = scroller.scrollTop / height;
   let target = origin;
@@ -3037,14 +3051,18 @@ paintScreens();
 paintInstall();
 refreshStarter();
 if (openFeed) {
-  openUnlockedFeed().catch((err) => console.error(err));
+  // Defer until layout is ready — immediate boot was sizing slides to 0 and
+  // scrollend-locking the feed so open-on-launch could not scroll.
+  requestAnimationFrame(() => {
+    openUnlockedFeed().catch((err) => console.error(err));
+  });
 } else {
-  // Locked opening Short should still be playing, not stuck on pause.
   userPaused = false;
   soundOn = true;
   const boot = () => {
     const lead = playerFor(slideList[Math.max(activeIndex, 0)]);
     if (!lead) return;
+    commandFrame(lead.frame, "mute");
     commandFrame(lead.frame, "playVideo");
   };
   setTimeout(boot, 400);
