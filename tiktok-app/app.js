@@ -673,8 +673,8 @@ function playerCurrent(player) {
 
 function fillPlayers() {
   const wanted = [];
-  for (const step of [0, 1, 2]) {
-    const slide = slideList[activeIndex + step * feedDir];
+  for (const step of [0, 1, -1]) {
+    const slide = slideList[activeIndex + step];
     if (slide && !slide.dataset.thin && !slide.dataset.dead && !wanted.includes(slide)) wanted.push(slide);
   }
   const far = (player) => {
@@ -726,16 +726,21 @@ function applyPlayer(player, lead, settled) {
     return;
   }
   const showing = slide.classList.contains("is-playing");
-  // The video being swiped away keeps moving until the swipe has finished.
   if (showing && !settled && live) return;
   if (showing) {
     slide.classList.remove("is-playing", "is-paused", "is-fast");
     player.rewind = true;
   }
-  // During a swipe leave neighbors running so they are already playing when
-  // the snap lands. After settle, warmNeighbors will keep them primed.
-  if (!settled && live) {
-    if (!player.started && playerCurrent(player)) commandFrame(frame, "playVideo");
+  // Keep the next and previous Shorts playing muted. Pausing them made the
+  // next swipe wait on YouTube to start again.
+  const distance = Math.abs(Array.prototype.indexOf.call(slideList, slide) - activeIndex);
+  if (live && distance > 0 && distance <= 1) {
+    commandFrame(frame, "mute");
+    if (player.rewind) {
+      player.rewind = false;
+      commandFrame(frame, "seekTo", [0, true]);
+    }
+    commandFrame(frame, "playVideo");
     return;
   }
   if (player.started) commandFrame(frame, "pauseVideo");
@@ -754,17 +759,17 @@ function paintProgress(player) {
   bar.style.width = pct.toFixed(2) + "%";
 }
 
-function warmNeighbors() {
+function warmNeighbors(force) {
   if (!shouldPlay() || userPaused) return;
   const now = performance.now();
-  if (now - warmAt < 90) return;
+  if (!force && now - warmAt < 90) return;
   warmAt = now;
-  for (const step of [1, -1, 2]) {
+  for (const step of [1, -1]) {
     const slide = slideList[activeIndex + step];
     const player = slide && playerFor(slide);
     if (!player?.booted) continue;
     commandFrame(player.frame, "mute");
-    if (player.rewind) {
+    if (!force && player.rewind) {
       player.rewind = false;
       commandFrame(player.frame, "seekTo", [0, true]);
     }
@@ -795,9 +800,7 @@ function onPlayerState(player, state) {
     if (lead && shouldPlay() && !userPaused) {
       slide.classList.add("is-playing");
       slide.classList.remove("is-paused");
-    } else if (!slide.classList.contains("is-playing")) {
-      // Not on screen yet: hold it at its first frame so it starts at once later.
-      commandFrame(player.frame, "pauseVideo");
+      player.box.classList.add("is-lead");
     }
     return;
   }
@@ -2644,6 +2647,7 @@ function beginSwipe() {
   clearTimeout(thinTimer);
   swipeOrigin = Math.max(0, activeIndex < 0 ? 0 : activeIndex);
   swipeActive = true;
+  warmNeighbors(true);
 }
 
 // The scroller is the only thing that moves a swipe. This runs once the snap
@@ -2664,7 +2668,7 @@ scroller.addEventListener("scroll", () => {
   const moved = Math.abs(scroller.scrollTop - Math.max(activeIndex, 0) * height) > 2;
   if (swipeActive || moved) scroller.classList.add("is-swiping");
   clearTimeout(swipeEndTimer);
-  swipeEndTimer = setTimeout(releaseSwipe, 140);
+  swipeEndTimer = setTimeout(releaseSwipe, 50);
 }, { passive: true });
 
 scroller.addEventListener("scrollend", () => {
