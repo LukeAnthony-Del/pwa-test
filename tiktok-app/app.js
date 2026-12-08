@@ -124,6 +124,7 @@ let seenTimer = 0;
 let activeIndex = -1;
 let userPaused = false;
 let soundOn = true;
+let heardGesture = false;
 let feedMode = "foryou";
 let screen = "feed";
 let searchOpen = false;
@@ -259,12 +260,25 @@ const watchedIds = new Set((load("tt-seen", []) || []).filter((id) => isId(id) &
 const sessionIds = new Set();
 const badIds = new Set((load("tt-bad", []) || []).filter(isId));
 
+const servedIds = new Set((load("tt-served", []) || []).filter((id) => isId(id) && id !== STARTER.id));
+
 function holdId(id) {
   if (isId(id)) sessionIds.add(id);
 }
 
+function serveId(id) {
+  holdId(id);
+  if (!isId(id) || id === STARTER.id || servedIds.has(id)) return;
+  servedIds.add(id);
+  save("tt-served", [...servedIds].slice(-4000));
+}
+
+function taken(id) {
+  return !isId(id) || id === STARTER.id || watchedIds.has(id) || servedIds.has(id) || badIds.has(id);
+}
+
 function skipFetched(id) {
-  return !isId(id) || id === STARTER.id || watchedIds.has(id) || sessionIds.has(id) || badIds.has(id);
+  return taken(id) || sessionIds.has(id);
 }
 
 function markBad(id) {
@@ -276,8 +290,9 @@ function markBad(id) {
 function watchId(id) {
   if (!unlocked || !isId(id) || id === STARTER.id || watchedIds.has(id)) return;
   watchedIds.add(id);
+  serveId(id);
   clearTimeout(seenTimer);
-  seenTimer = setTimeout(saveSeen, 1500);
+  seenTimer = setTimeout(saveSeen, 400);
 }
 
 function saveSeen() {
@@ -538,6 +553,33 @@ function commandFrame(frame, func, args) {
   }), "*");
 }
 
+function playCmd(frame) {
+  if (!frame) return;
+  // Unmuted autoplay is blocked, so the first Short stays muted until a tap.
+  commandFrame(frame, heardGesture && soundOn ? "unMute" : "mute");
+  commandFrame(frame, "playVideo");
+}
+
+function showReady(player, slide) {
+  if (!player || !slide || player.slide !== slide) return;
+  if (!player.started || player.shown !== player.id) return;
+  slide.classList.add("is-playing");
+  slide.classList.remove("is-paused");
+  player.box.classList.add("is-lead");
+}
+
+function kickLead() {
+  const slide = slideList[Math.max(activeIndex, 0)];
+  const lead = slide && playerFor(slide);
+  if (!lead || userPaused || !shouldPlay()) return;
+  playCmd(lead.frame);
+  showReady(lead, slide);
+}
+
+function armAutoplay() {
+  [0, 250, 700, 1400, 2600].forEach((ms) => setTimeout(kickLead, ms));
+}
+
 // A few YouTube players are kept for the whole session and handed from video to
 // video. Loading a new video into a running player is much lighter than starting
 // a new player, which is what made fast scrolling stall.
@@ -585,6 +627,7 @@ function makePlayer() {
     player.shown = player.id;
     commandFrame(frame, "unloadModule", ["captions"]);
     syncPlayers(false);
+    if (player.slide === slideList[activeIndex]) kickLead();
   });
   players.push(player);
   return player;
@@ -708,16 +751,12 @@ function applyPlayer(player, lead, settled) {
   const live = shouldPlay();
   if (slide === lead && live) {
     if (userPaused) return;
-    // Show the Short as soon as this slide is active. Waiting for YouTube's
-    // next "playing" event was leaving a blank second on every swipe.
-    slide.classList.add("is-playing");
-    slide.classList.remove("is-paused");
-    commandFrame(frame, soundOn ? "unMute" : "mute");
     if (player.rewind) {
       player.rewind = false;
       commandFrame(frame, "seekTo", [0, true]);
     }
-    commandFrame(frame, "playVideo");
+    playCmd(frame);
+    showReady(player, slide);
     return;
   }
   commandFrame(frame, "mute");
@@ -898,10 +937,8 @@ function setActive(index, now) {
     const player = playerFor(slide);
     if (player && shouldPlay() && !userPaused) {
       player.box.classList.add("is-lead");
-      slide.classList.add("is-playing");
-      slide.classList.remove("is-paused");
-      commandFrame(player.frame, soundOn ? "unMute" : "mute");
-      commandFrame(player.frame, "playVideo");
+      playCmd(player.frame);
+      showReady(player, slide);
     }
   }
   if (now) settle();
@@ -1796,7 +1833,7 @@ function drawYt(count) {
       break;
     }
     const video = ytVideo(id);
-    holdId(id);
+    serveId(id);
     const nearAt = ytNear.indexOf(id);
     if (nearAt >= 0) ytNear.splice(nearAt, 1);
     if (!video) continue;
@@ -1813,7 +1850,7 @@ function showSoon(ids) {
   for (const id of ids) {
     if (!ytFresh(id)) continue;
     const video = ytVideo(id);
-    holdId(id);
+    serveId(id);
     if (video) videos.push(video);
   }
   if (!videos.length) return;
@@ -2050,7 +2087,10 @@ function drawBank(count) {
         best = index;
       }
     });
+    if (best < 0) break;
     const [video] = bank.splice(best, 1);
+    if (!video || taken(video.id) || out.some((item) => item.id === video.id)) continue;
+    serveId(video.id);
     recentHandles.push(video.handle);
     if (recentHandles.length > 4) recentHandles.shift();
     out.push(video);
@@ -2170,12 +2210,7 @@ async function startUnlimited(opts = {}) {
   snapLock = false;
   jumpTo(0);
   setActive(0, true);
-  // Autoplay muted first — unmute only after a real tap (browser gesture rules).
-  const lead = playerFor(slideList[0]);
-  if (lead) {
-    commandFrame(lead.frame, "mute");
-    commandFrame(lead.frame, "playVideo");
-  }
+  armAutoplay();
 }
 
 async function openUnlockedFeed() {
@@ -2647,10 +2682,8 @@ function markLive(index) {
   for (const player of players) player.box.classList.toggle("is-lead", player.slide === slide);
   const player = playerFor(slide);
   if (!player || !shouldPlay() || userPaused) return;
-  slide.classList.add("is-playing");
-  slide.classList.remove("is-paused");
-  commandFrame(player.frame, soundOn ? "unMute" : "mute");
-  commandFrame(player.frame, "playVideo");
+  playCmd(player.frame);
+  showReady(player, slide);
 }
 
 function beginSwipe() {
@@ -2784,9 +2817,10 @@ scroller.addEventListener("contextmenu", (event) => {
 });
 
 app.addEventListener("pointerdown", () => {
+  heardGesture = true;
   if (!soundOn) soundOn = true;
   const lead = players.find((player) => player.slide === slideList[activeIndex]);
-  if (lead) commandFrame(lead.frame, "unMute");
+  if (lead) playCmd(lead.frame);
 }, { passive: true });
 
 app.addEventListener("pointerup", (event) => {
@@ -3086,12 +3120,5 @@ if (openFeed) {
 } else {
   userPaused = false;
   soundOn = true;
-  const boot = () => {
-    const lead = playerFor(slideList[Math.max(activeIndex, 0)]);
-    if (!lead) return;
-    commandFrame(lead.frame, "mute");
-    commandFrame(lead.frame, "playVideo");
-  };
-  setTimeout(boot, 400);
-  setTimeout(boot, 1200);
+  armAutoplay();
 }
