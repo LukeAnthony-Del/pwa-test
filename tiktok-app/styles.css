@@ -216,7 +216,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   position: relative;
   z-index: 2;
   scroll-snap-align: start;
-  scroll-snap-stop: normal;
+  scroll-snap-stop: always;
   overflow: hidden;
   background: #000;
 }
@@ -231,7 +231,8 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   overflow: hidden;
   background: #000;
   pointer-events: none;
-  opacity: 0;
+  /* Opacity 1 under the poster so the next Short is already decoding. */
+  opacity: 1;
 }
 
 .player.is-lead {
@@ -264,9 +265,11 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 .slide.is-playing .poster { opacity: 0; }
 
-/* YouTube frames do not move with a finger on phones. Posters do. */
+/* Cover frames while a finger is moving, except the Short already committed. */
 .scroller.is-swiping .player { opacity: 0; }
 .scroller.is-swiping .poster { opacity: 1; }
+.scroller.is-swiping .slide.is-live .player { opacity: 1; }
+.scroller.is-swiping .slide.is-live .poster { opacity: 0; }
 
 .hit {
   position: absolute;

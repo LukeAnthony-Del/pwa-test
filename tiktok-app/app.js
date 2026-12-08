@@ -117,6 +117,8 @@ let snapLock = false;
 let swipeOrigin = 0;
 let swipeActive = false;
 let swipeEndTimer = 0;
+let liveIndex = -1;
+let wheelLockUntil = 0;
 let watchingId = "";
 let seenTimer = 0;
 let activeIndex = -1;
@@ -708,10 +710,8 @@ function applyPlayer(player, lead, settled) {
     if (userPaused) return;
     // Show the Short as soon as this slide is active. Waiting for YouTube's
     // next "playing" event was leaving a blank second on every swipe.
-    if (player.started) {
-      slide.classList.add("is-playing");
-      slide.classList.remove("is-paused");
-    }
+    slide.classList.add("is-playing");
+    slide.classList.remove("is-paused");
     commandFrame(frame, soundOn ? "unMute" : "mute");
     if (player.rewind) {
       player.rewind = false;
@@ -898,10 +898,8 @@ function setActive(index, now) {
     const player = playerFor(slide);
     if (player && shouldPlay() && !userPaused) {
       player.box.classList.add("is-lead");
-      if (player.started) {
-        slide.classList.add("is-playing");
-        slide.classList.remove("is-paused");
-      }
+      slide.classList.add("is-playing");
+      slide.classList.remove("is-paused");
       commandFrame(player.frame, soundOn ? "unMute" : "mute");
       commandFrame(player.frame, "playVideo");
     }
@@ -2641,23 +2639,69 @@ function slideHeight() {
   return scroller.clientHeight || 1;
 }
 
+function markLive(index) {
+  if (index < 0 || index >= slideList.length || index === liveIndex) return;
+  liveIndex = index;
+  for (let i = 0; i < slideList.length; i++) slideList[i].classList.toggle("is-live", i === index);
+  const slide = slideList[index];
+  for (const player of players) player.box.classList.toggle("is-lead", player.slide === slide);
+  const player = playerFor(slide);
+  if (!player || !shouldPlay() || userPaused) return;
+  slide.classList.add("is-playing");
+  slide.classList.remove("is-paused");
+  commandFrame(player.frame, soundOn ? "unMute" : "mute");
+  commandFrame(player.frame, "playVideo");
+}
+
 function beginSwipe() {
   if (!slideList.length) return;
   clearTimeout(settleTimer);
   clearTimeout(thinTimer);
   swipeOrigin = Math.max(0, activeIndex < 0 ? 0 : activeIndex);
   swipeActive = true;
+  liveIndex = -1;
   warmNeighbors(true);
+  markLive(swipeOrigin);
 }
 
-// The scroller is the only thing that moves a swipe. This runs once the snap
-// has actually stopped, and it never writes scrollTop.
+function clampToOne() {
+  if (!swipeActive || snapLock || !slideList.length) return;
+  const height = slideHeight();
+  const min = Math.max(0, swipeOrigin - 1) * height;
+  const max = Math.min(slideList.length - 1, swipeOrigin + 1) * height;
+  const top = scroller.scrollTop;
+  if (top <= max + 0.5 && top >= min - 0.5) return;
+  snapLock = true;
+  scroller.scrollTop = top > max ? max : min;
+  requestAnimationFrame(() => { snapLock = false; });
+}
+
+function committedIndex() {
+  const height = slideHeight();
+  const pos = scroller.scrollTop / height;
+  let index = swipeOrigin;
+  if (pos >= swipeOrigin + 0.08) index = swipeOrigin + 1;
+  else if (pos <= swipeOrigin - 0.08) index = swipeOrigin - 1;
+  index = Math.max(0, Math.min(slideList.length - 1, index));
+  return Math.max(swipeOrigin - 1, Math.min(swipeOrigin + 1, index));
+}
+
+// Scrolling itself is native. This only pins a fling that has already passed
+// the next Short, and it reveals that Short while the finger is still moving.
 function releaseSwipe() {
   if (snapLock || !slideList.length) return;
+  const origin = swipeOrigin;
   swipeActive = false;
   scroller.classList.remove("is-swiping");
-  const index = indexFromScroll();
+  let index = indexFromScroll();
+  if (Math.abs(index - origin) > 1) {
+    index = origin + (index > origin ? 1 : -1);
+    index = Math.max(0, Math.min(slideList.length - 1, index));
+    jumpTo(index);
+  }
   swipeOrigin = index;
+  liveIndex = -1;
+  for (let i = 0; i < slideList.length; i++) slideList[i].classList.remove("is-live");
   if (index !== activeIndex) setActive(index, true);
   else settle();
 }
@@ -2666,7 +2710,16 @@ scroller.addEventListener("scroll", () => {
   if (snapLock || !slideList.length) return;
   const height = slideHeight();
   const moved = Math.abs(scroller.scrollTop - Math.max(activeIndex, 0) * height) > 2;
+  if (!swipeActive && moved) {
+    swipeOrigin = Math.max(0, activeIndex < 0 ? 0 : activeIndex);
+    swipeActive = true;
+    liveIndex = -1;
+  }
   if (swipeActive || moved) scroller.classList.add("is-swiping");
+  if (swipeActive) {
+    clampToOne();
+    markLive(committedIndex());
+  }
   clearTimeout(swipeEndTimer);
   swipeEndTimer = setTimeout(releaseSwipe, 50);
 }, { passive: true });
@@ -2675,6 +2728,14 @@ scroller.addEventListener("scrollend", () => {
   clearTimeout(swipeEndTimer);
   releaseSwipe();
 });
+
+scroller.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  if (performance.now() < wheelLockUntil) return;
+  if (Math.abs(event.deltaY) < 8) return;
+  wheelLockUntil = performance.now() + 480;
+  go(event.deltaY > 0 ? 1 : -1);
+}, { passive: false });
 
 window.addEventListener("resize", () => {
   if (swipeActive || scroller.classList.contains("is-swiping")) return;
