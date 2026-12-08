@@ -10,7 +10,7 @@ const FEED_URLS = [
 ];
 const AVATAR_HOST = "https://yt3.ggpht.com/";
 // Paste these from AdSense → Ads → By ad unit. Ads stay off until both are set.
-const AD_CLIENT = "";
+const AD_CLIENT = "ca-pub-4023508950830956";
 const AD_SLOT = "";
 const AD_EVERY = 8;
 

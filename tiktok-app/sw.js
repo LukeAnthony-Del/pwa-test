@@ -1,4 +1,4 @@
-const CACHE = "tiktok-app-v34";
+const CACHE = "tiktok-app-v35";
 const ASSETS = [
   "./",
   "index.html",
@@ -7,6 +7,7 @@ const ASSETS = [
   "shorts.json",
   "feed.json",
   "manifest.json",
+  "ads.txt",
   "icon-192.png",
   "icon-512.png",
   "apple-touch-icon.png",
