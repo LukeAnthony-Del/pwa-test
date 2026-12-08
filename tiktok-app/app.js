@@ -9,6 +9,10 @@ const FEED_URLS = [
   "./feed.json",
 ];
 const AVATAR_HOST = "https://yt3.ggpht.com/";
+// Paste these from AdSense → Ads → By ad unit. Ads stay off until both are set.
+const AD_CLIENT = "";
+const AD_SLOT = "";
+const AD_EVERY = 8;
 
 function hashStats(id) {
   let h = 2166136261;
@@ -500,6 +504,54 @@ function clearFeed(html) {
   scroller.innerHTML = html;
 }
 
+let videosSinceAd = 0;
+
+function adsReady() {
+  return /^ca-pub-\d+$/.test(AD_CLIENT) && /^\d+$/.test(AD_SLOT);
+}
+
+function adSlideHtml() {
+  return `<article class="slide slide-ad" data-ad="1">
+    <div class="ad-frame">
+      <ins class="adsbygoogle" data-ad-client="${AD_CLIENT}" data-ad-slot="${AD_SLOT}" data-ad-format="auto" data-full-width-responsive="true"></ins>
+    </div>
+    <p class="ad-tag">Ad</p>
+  </article>`;
+}
+
+function feedHtml(videos) {
+  let html = "";
+  for (const video of videos) {
+    html += slideHtml(video);
+    if (!adsReady()) continue;
+    videosSinceAd += 1;
+    if (videosSinceAd >= AD_EVERY) {
+      html += adSlideHtml();
+      videosSinceAd = 0;
+    }
+  }
+  return html;
+}
+
+function loadAdsScript() {
+  if (!adsReady() || document.querySelector("script[data-ads]")) return;
+  const script = document.createElement("script");
+  script.async = true;
+  script.dataset.ads = "1";
+  script.crossOrigin = "anonymous";
+  script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(AD_CLIENT)}`;
+  document.head.appendChild(script);
+}
+
+function paintAds(root) {
+  if (!adsReady() || !root) return;
+  loadAdsScript();
+  root.querySelectorAll(".adsbygoogle:not([data-pushed])").forEach((slot) => {
+    slot.dataset.pushed = "1";
+    try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch {}
+  });
+}
+
 function renderFeed(keepIndex) {
   const list = currentList();
   document.querySelectorAll("[data-mode]").forEach((button) => {
@@ -512,12 +564,19 @@ function renderFeed(keepIndex) {
     clearFeed(`<div class="empty"><h2>${following ? "Follow creators" : "For You"}</h2><p>${following ? "Videos from people you follow show up here." : "No new Shorts right now."}</p>${following ? `<button class="primary" type="button" data-action="mode" data-mode="foryou">Watch For You</button>` : ""}</div>`);
     return;
   }
-  const next = keepIndex ? Math.min(Math.max(activeIndex, 0), list.length - 1) : 0;
-  clearFeed(list.map((video) => slideHtml(video)).join(""));
+  const keepId = keepIndex ? slideList[activeIndex]?.dataset.id || "" : "";
+  videosSinceAd = 0;
+  clearFeed(feedHtml(list));
   bindPosters();
+  paintAds(scroller);
   sizeSlides();
   activeIndex = -1;
   userPaused = false;
+  let next = 0;
+  if (keepId) {
+    const at = [...slideList].findIndex((slide) => slide.dataset.id === keepId);
+    if (at >= 0) next = at;
+  }
   jumpTo(next);
   setActive(next, true);
 }
@@ -720,7 +779,7 @@ function fillPlayers() {
   const wanted = [];
   for (const step of [0, 1, -1]) {
     const slide = slideList[activeIndex + step];
-    if (slide && !slide.dataset.thin && !slide.dataset.dead && !wanted.includes(slide)) wanted.push(slide);
+    if (slide && !slide.dataset.ad && !slide.dataset.thin && !slide.dataset.dead && !wanted.includes(slide)) wanted.push(slide);
   }
   const far = (player) => {
     if (!player.slide || !player.slide.isConnected) return Infinity;
@@ -957,6 +1016,14 @@ function settle() {
   if (swipeActive) return;
   const slide = slideList[activeIndex];
   if (!slide) return;
+  if (slide.dataset.ad) {
+    scoreLeave();
+    watchingId = "";
+    activeSince = 0;
+    fillPlayers();
+    syncPlayers(true);
+    return;
+  }
   const id = slide.dataset.id;
   if (id !== watchingId) {
     scoreLeave();
@@ -2144,10 +2211,11 @@ async function refillBank() {
 function appendSlides(videos) {
   if (!videos.length || !scroller.querySelector(".slide")) return;
   const chunk = document.createElement("div");
-  chunk.innerHTML = videos.map((video) => slideHtml(video)).join("");
+  chunk.innerHTML = feedHtml(videos);
   const slides = [...chunk.children];
   slides.forEach((slide) => scroller.appendChild(slide));
   bindPosters();
+  paintAds(scroller);
   sizeSlides(slides);
   fillPlayers();
   syncPlayers(false);
