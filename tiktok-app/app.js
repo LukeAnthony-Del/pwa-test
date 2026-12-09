@@ -546,7 +546,15 @@ function loadAdsScript() {
 function paintAds(root) {
   if (!adsReady() || !root) return;
   loadAdsScript();
+  const here = Math.max(activeIndex, 0);
   root.querySelectorAll(".adsbygoogle:not([data-pushed])").forEach((slot) => {
+    const slide = slot.closest(".slide");
+    const width = Math.max(slide?.clientWidth || 0, slot.parentElement?.clientWidth || 0);
+    if (width < 250) return;
+    const index = slide ? [...slideList].indexOf(slide) : -1;
+    if (index >= 0 && Math.abs(index - here) > 1) return;
+    slot.style.display = "block";
+    slot.style.width = "100%";
     slot.dataset.pushed = "1";
     try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch {}
   });
@@ -568,8 +576,8 @@ function renderFeed(keepIndex) {
   videosSinceAd = 0;
   clearFeed(feedHtml(list));
   bindPosters();
-  paintAds(scroller);
   sizeSlides();
+  paintAds(scroller);
   activeIndex = -1;
   userPaused = false;
   let next = 0;
@@ -1022,6 +1030,7 @@ function settle() {
     activeSince = 0;
     fillPlayers();
     syncPlayers(true);
+    paintAds(slide);
     return;
   }
   const id = slide.dataset.id;
@@ -1041,6 +1050,7 @@ function settle() {
   // Keep the feed topped up immediately so fast swipes never dead-end,
   // but delay thinning so we do not rewrite DOM under the finger.
   pumpIfNeeded(activeIndex);
+  paintAds(scroller);
   clearTimeout(thinTimer);
   thinTimer = setTimeout(thinSlides, 450);
 }
@@ -2215,8 +2225,8 @@ function appendSlides(videos) {
   const slides = [...chunk.children];
   slides.forEach((slide) => scroller.appendChild(slide));
   bindPosters();
-  paintAds(scroller);
   sizeSlides(slides);
+  paintAds(scroller);
   fillPlayers();
   syncPlayers(false);
   scroller.querySelectorAll(".slide[data-dead]").forEach((slide) => dropSlide(slide));
