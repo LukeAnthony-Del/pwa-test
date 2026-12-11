@@ -274,14 +274,12 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 }
 
 .ad-frame {
-  width: min(calc(100% - 28px), 336px);
-  min-height: 280px;
+  width: min(calc(100% - 28px), 360px);
 }
 
 .ad-frame .adsbygoogle {
   display: block;
   width: 100%;
-  min-height: 280px;
   background: transparent;
 }
 

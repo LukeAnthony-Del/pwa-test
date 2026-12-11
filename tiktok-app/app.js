@@ -11,7 +11,8 @@ const FEED_URLS = [
 const AVATAR_HOST = "https://yt3.ggpht.com/";
 // Paste these from AdSense → Ads → By ad unit. Ads stay off until both are set.
 const AD_CLIENT = "ca-pub-4023508950830956";
-const AD_SLOT = "2498143467";
+const AD_SLOT = "6062424897";
+const AD_LAYOUT = "-6t+ed+2i-1n-4w";
 const AD_EVERY = 8;
 
 function hashStats(id) {
@@ -513,7 +514,7 @@ function adsReady() {
 function adSlideHtml() {
   return `<article class="slide slide-ad" data-ad="1">
     <div class="ad-frame">
-      <ins class="adsbygoogle" style="display:block" data-ad-client="${AD_CLIENT}" data-ad-slot="${AD_SLOT}" data-ad-format="auto" data-full-width-responsive="true"></ins>
+      <ins class="adsbygoogle" style="display:block" data-ad-format="fluid" data-ad-layout-key="${AD_LAYOUT}" data-ad-client="${AD_CLIENT}" data-ad-slot="${AD_SLOT}"></ins>
     </div>
     <p class="ad-tag">Ad</p>
   </article>`;
