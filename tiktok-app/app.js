@@ -424,14 +424,15 @@ function hasAiMedia(video) {
     || /\bai generated media\b/.test(text);
 }
 
-function slideHtml(video) {
+function slideHtml(video, withAd) {
   const liked = !!likes()[video.id];
   const saved = !!saves()[video.id];
   const followed = !!follows()[video.handle];
   const sound = `original sound - ${decodeText(video.name)}`;
   const photo = video.avatar ? ` has-photo" style="--h:${hue(video.handle)};background-image:url('${cssUrl(video.avatar)}')` : `" style="--h:${hue(video.handle)}`;
   const ai = hasAiMedia(video) ? `<div class="ai-label">Contains AI generated media</div>` : "";
-  return `<article class="slide" data-id="${video.id}">
+  const ad = withAd ? `<div class="ad-card"><ins class="adsbygoogle" style="display:block" data-ad-format="fluid" data-ad-layout-key="${AD_LAYOUT}" data-ad-client="${AD_CLIENT}" data-ad-slot="${AD_SLOT}"></ins></div>` : "";
+  return `<article class="slide${withAd ? " has-ad" : ""}" data-id="${video.id}">
     <div class="stage">
       <img class="poster" alt="" decoding="async" src="${firstFrame(video.id)}" data-fallback="${poster(video.id)} https://i.ytimg.com/vi/${video.id}/hqdefault.jpg" />
     </div>
@@ -456,6 +457,7 @@ function slideHtml(video) {
       <button type="button" data-action="share" aria-label="Share">${SHARE}<span>${compact(video.shares)}</span></button>
       <div class="disc" style="background-image:url('${poster(video.id)}')" aria-hidden="true"></div>
     </div>
+    ${ad}
   </article>`;
 }
 
@@ -511,25 +513,18 @@ function adsReady() {
   return /^ca-pub-\d+$/.test(AD_CLIENT) && /^\d+$/.test(AD_SLOT);
 }
 
-function adSlideHtml() {
-  return `<article class="slide slide-ad" data-ad="1">
-    <div class="ad-frame">
-      <ins class="adsbygoogle" style="display:block" data-ad-format="fluid" data-ad-layout-key="${AD_LAYOUT}" data-ad-client="${AD_CLIENT}" data-ad-slot="${AD_SLOT}"></ins>
-    </div>
-    <p class="ad-tag">Ad</p>
-  </article>`;
-}
-
 function feedHtml(videos) {
   let html = "";
   for (const video of videos) {
-    html += slideHtml(video);
-    if (!adsReady()) continue;
-    videosSinceAd += 1;
-    if (videosSinceAd >= AD_EVERY) {
-      html += adSlideHtml();
-      videosSinceAd = 0;
+    let withAd = false;
+    if (adsReady()) {
+      videosSinceAd += 1;
+      if (videosSinceAd >= AD_EVERY) {
+        withAd = true;
+        videosSinceAd = 0;
+      }
     }
+    html += slideHtml(video, withAd);
   }
   return html;
 }
@@ -788,7 +783,7 @@ function fillPlayers() {
   const wanted = [];
   for (const step of [0, 1, -1]) {
     const slide = slideList[activeIndex + step];
-    if (slide && !slide.dataset.ad && !slide.dataset.thin && !slide.dataset.dead && !wanted.includes(slide)) wanted.push(slide);
+    if (slide && !slide.dataset.thin && !slide.dataset.dead && !wanted.includes(slide)) wanted.push(slide);
   }
   const far = (player) => {
     if (!player.slide || !player.slide.isConnected) return Infinity;
@@ -1025,15 +1020,6 @@ function settle() {
   if (swipeActive) return;
   const slide = slideList[activeIndex];
   if (!slide) return;
-  if (slide.dataset.ad) {
-    scoreLeave();
-    watchingId = "";
-    activeSince = 0;
-    fillPlayers();
-    syncPlayers(true);
-    paintAds(slide);
-    return;
-  }
   const id = slide.dataset.id;
   if (id !== watchingId) {
     scoreLeave();
